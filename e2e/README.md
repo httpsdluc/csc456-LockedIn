@@ -20,6 +20,7 @@ npm run pass-rate                 # prints the pass rate from results/results.js
 - Requires the frontend from PR #4 (merge PR #2 and then PR #4 first).
 - All 10 tests run on desktop and mobile Chromium: 20 checks with no skipped placeholders.
 - Covers dashboard totals, progress, macros, meal rows, adding/deleting meals, and invalid-calorie feedback.
+- `tests/workouts.spec.ts` covers the Workouts page (plan generation, fallback notice, weekly review, API errors) with `page.route` mocks, so no API or key is needed.
 - The local server and CI build use demo mode (`NEXT_PUBLIC_API_URL` empty) for isolated, repeatable UI tests. External sites must also use demo mode; meal tests change only browser state.
 - CI fails if the frontend is missing, runs the suite, publishes the pass rate even on test failures, and uploads JSON/HTML reports.
 - Pass-rate reporting returns a failure for zero tests, failures, flaky tests, skipped tests, or runner errors, after writing the results and summary.
