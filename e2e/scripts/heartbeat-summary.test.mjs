@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, symlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -111,4 +111,26 @@ test('CLI returns nonzero and writes a summary if the test never started', (t) =
   });
   assert.equal(result.status, 1, result.stderr);
   assert.match(readFileSync(f.summaryFile, 'utf8'), /unavailable/);
+});
+
+test('CLI publishes and cleans reports through a linked directory', (t) => {
+  const f = fixture(t);
+  const scripts = path.join(f.directory, 'scripts');
+  mkdirSync(scripts);
+  writeFileSync(path.join(scripts, 'heartbeat-summary.mjs'), readFileSync(new URL('./heartbeat-summary.mjs', import.meta.url)));
+  const alias = path.join(f.directory, 'alias');
+  symlinkSync(scripts, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const script = path.join(alias, 'heartbeat-summary.mjs');
+  f.write(passed, 'test-results/heartbeat/run');
+  const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: {
+    ...process.env, HEARTBEAT_TEST_OUTCOME: 'success', GITHUB_STEP_SUMMARY: f.summaryFile,
+    GITHUB_OUTPUT: path.join(f.directory, 'outputs'),
+  } });
+  const summary = path.join(f.directory, 'test-results/heartbeat-summary.json');
+  assert.equal(run().status, 0);
+  assert.equal(JSON.parse(readFileSync(summary)).status, 'passed');
+  assert.match(readFileSync(path.join(f.directory, 'outputs'), 'utf8'), /status=passed\nlatency=250/);
+  assert.equal(run('--clean').status, 0);
+  assert.equal(existsSync(summary), false);
+  assert.equal(existsSync(path.join(f.directory, 'test-results/heartbeat/run/heartbeat.json')), false);
 });

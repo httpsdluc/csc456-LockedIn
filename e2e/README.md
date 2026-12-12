@@ -101,13 +101,41 @@ Open a downloaded trace with:
 npx playwright show-trace path/to/trace.zip
 ```
 
+### Metric IV and go-live checklist
+
+The default-branch workflow writes one compact record per workflow run to
+`runs/YYYY-MM/<run-id>.json` on the `heartbeat-history` branch. Rerunning a
+workflow updates its record. The date is the original workflow creation time in
+UTC. The history job needs permission to create and update this branch.
+
+From the repository root, clone the history once and refresh it before reporting:
+
+```bash
+git clone --single-branch --depth 1 --branch heartbeat-history https://github.com/httpsdluc/csc456-LockedIn.git ../lockedin-heartbeat-history
+git -C ../lockedin-heartbeat-history pull --ff-only
+node scripts/metrics/heartbeat-latency.mjs ../lockedin-heartbeat-history/runs 2026-12-01 2026-12-31 demo
+```
+
+Both UTC dates are inclusive. The report averages `readinessLatencyMs` across
+successful runs for the selected mode and reports sample, failed, and unavailable
+counts. A window with zero samples has a null mean. Select `unknown` to inspect
+runs with missing or invalid mode configuration.
+
+- [ ] Before merge, Diana confirms the repository variables `PRODUCTION_URL`
+  and `HEARTBEAT_EXPECTED_MODE=demo` match the production dashboard.
+- [ ] After merge, manually dispatch **Production heartbeat** on `main`. Confirm
+  it passes in demo mode and its run ID appears in history with a readiness latency.
+- [ ] When the dashboard switches to its API, set `HEARTBEAT_EXPECTED_MODE=live`.
+  Manually dispatch on `main`, verify a passing live-mode summary and confirm
+  the same run ID and latency in history.
+
 ### Controlled validation
 
 ```bash
 npm --prefix e2e run test:heartbeat:validation
 ```
 
-This runs 15 Node reporter tests and 15 controlled Chromium/configuration checks.
+This runs the Node summary tests and 15 controlled Chromium/configuration checks.
 The browser tests intercept HTTPS requests locally; they never contact production
 and do not require production repository variables. They exercise the same
 dashboard checker used by the production heartbeat: healthy demo/live pages,

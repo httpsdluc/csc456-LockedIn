@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -90,13 +90,17 @@ export function publishSummary({ directory = inputDir, output = outputFile, summ
   return report;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   if (process.argv[2] === '--clean') cleanReports();
   else {
     const report = publishSummary({
       summaryFile: process.env.GITHUB_STEP_SUMMARY,
       testOutcome: process.env.HEARTBEAT_TEST_OUTCOME,
     });
+    if (process.env.GITHUB_OUTPUT) {
+      const latency = report.status === 'passed' ? report.metrics.readinessLatencyMs : '';
+      appendFileSync(process.env.GITHUB_OUTPUT, `status=${report.status}\nlatency=${latency}\n`);
+    }
     process.exitCode = report.status === 'passed' ? 0 : 1;
   }
 }
