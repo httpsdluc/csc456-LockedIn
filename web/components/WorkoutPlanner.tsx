@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { errorMessage, getApiUrl } from "@/lib/api";
+import { ApiError, errorMessage, getApiUrl } from "@/lib/api";
 import { useSavedProfile } from "@/lib/profile";
 import {
   CHECK_IN_RESULTS, EQUIPMENT, FOCUS_OPTIONS, SESSION_LENGTHS, TRAINING_WEEK_MS, generateWorkout,
@@ -190,7 +190,11 @@ export default function WorkoutPlanner() {
         }
       }
     } catch (err) {
-      setError(errorMessage(err, "Could not load a workout recommendation."));
+      if (action === "review" && err instanceof ApiError && err.status === 503) {
+        setStatus("Weekly reviews need the AI, which isn't available right now. Your plan hasn't changed.");
+      } else {
+        setError(errorMessage(err, "Could not load a workout recommendation."));
+      }
     } finally {
       setWorking(null);
     }
@@ -262,7 +266,15 @@ export default function WorkoutPlanner() {
       {saved && (
         <section className="space-y-4" aria-labelledby="active-workout">
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <h2 id="active-workout" className="text-lg font-semibold">Current plan</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 id="active-workout" className="text-lg font-semibold">Current plan</h2>
+              {saved.plan.source === "fallback" && (
+                <p className="text-xs text-[#D0CDEC]">
+                  <span className="rounded-full bg-[#2E2B57] px-2 py-0.5 font-semibold text-[#F1F0FA]">Standard plan</span>{" "}
+                  Built from your profile while the AI was unavailable.
+                </p>
+              )}
+            </div>
             <label className="flex items-center gap-2 text-sm">
               Week starting
               <select className={select} value={week} onChange={(event) => setWeek(event.target.value)}>

@@ -81,6 +81,67 @@ it("points users without a saved profile to setup", () => {
   expect(screen.getByRole("button", { name: "Generate workout plan" })).toBeDisabled();
 });
 
+it("labels a saved fallback plan as a standard plan but not an AI plan", () => {
+  vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.test");
+  vi.setSystemTime(new Date("2026-11-16T12:00:00Z"));
+  localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify({
+    goal: "cut", fitnessLevel: "beginner", workoutDaysPerWeek: 4, dailyCalorieGoal: 2400,
+  }));
+  localStorage.setItem("lockedin.workouts.v1", JSON.stringify({
+    plan: { ...plan, source: "fallback" }, equipment: "dumbbells", sessionMinutes: 45,
+    focus: "balanced", startedWeek: "2026-11-16", checkIns: [],
+  }));
+  render(<WorkoutsPage />);
+  expect(screen.getByText("Standard plan")).toBeInTheDocument();
+  expect(screen.getByText(/Built from your profile while the AI was unavailable/i)).toBeInTheDocument();
+  cleanup();
+  localStorage.setItem("lockedin.workouts.v1", JSON.stringify({
+    plan: { ...plan, source: "ai" }, equipment: "dumbbells", sessionMinutes: 45,
+    focus: "balanced", startedWeek: "2026-11-16", checkIns: [],
+  }));
+  render(<WorkoutsPage />);
+  expect(screen.queryByText("Standard plan")).not.toBeInTheDocument();
+});
+
+it("shows a friendly note instead of an error when a review is unavailable", async () => {
+  vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.test");
+  vi.setSystemTime(new Date("2026-11-16T12:00:00Z"));
+  localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify({
+    goal: "cut", fitnessLevel: "beginner", workoutDaysPerWeek: 4, dailyCalorieGoal: 2400,
+  }));
+  localStorage.setItem("lockedin.workouts.v1", JSON.stringify({
+    plan, equipment: "dumbbells", sessionMinutes: 45, focus: "balanced",
+    startedWeek: "2026-11-16", checkIns: [{ week: "2026-11-16", session: 1, result: "completed" }],
+  }));
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValue(Response.json({ error: "UNAVAILABLE" }, { status: 503 }));
+  vi.stubGlobal("fetch", fetch);
+
+  render(<WorkoutsPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Review my week" }));
+  expect(await screen.findByRole("status")).toHaveTextContent(/which isn't available right now\. Your plan hasn't changed\./i);
+  expect(screen.queryByTestId("workout-error")).not.toBeInTheDocument();
+});
+
+it("still shows an error alert when a review fails for another reason", async () => {
+  vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.test");
+  vi.setSystemTime(new Date("2026-11-16T12:00:00Z"));
+  localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify({
+    goal: "cut", fitnessLevel: "beginner", workoutDaysPerWeek: 4, dailyCalorieGoal: 2400,
+  }));
+  localStorage.setItem("lockedin.workouts.v1", JSON.stringify({
+    plan, equipment: "dumbbells", sessionMinutes: 45, focus: "balanced",
+    startedWeek: "2026-11-16", checkIns: [{ week: "2026-11-16", session: 1, result: "completed" }],
+  }));
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValue(Response.json({ error: "BAD_GATEWAY" }, { status: 502 }));
+  vi.stubGlobal("fetch", fetch);
+
+  render(<WorkoutsPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Review my week" }));
+  expect(await screen.findByTestId("workout-error")).toHaveTextContent("Request failed (502)");
+});
+
 it("falls back to default session length and focus for saved data without them", async () => {
   vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.test");
   vi.setSystemTime(new Date("2026-11-16T12:00:00Z"));
