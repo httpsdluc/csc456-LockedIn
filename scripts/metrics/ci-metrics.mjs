@@ -2,7 +2,7 @@
 // Collects the sprint report's CI and deploy metrics from GitHub Actions:
 //   v   Backend build time  (median and range of each CI job and its build step)
 //   vi  Build to deployment (merge-to-live seconds from the Deploy time workflow)
-//   iv  Heartbeat pass rate (from the Production heartbeat workflow, once it exists)
+//   Heartbeat workflow pass rate (workflow health)
 //   xv  CI pass rate
 // PR and review counts (vii, viii, ix) live in github_metrics.py.
 //
@@ -82,7 +82,7 @@ for (const run of ciRuns) {
 const deployRuns = runsFor("deploy-time.yml");
 const deploySecs = deployRuns.filter((r) => r.conclusion === "success").map((r) => secs(r.created_at, r.updated_at));
 
-// --- Heartbeat (iv): Atif's scheduled production run (#48).
+// --- Production heartbeat workflow health.
 const heartbeatRuns = runsFor("production-heartbeat.yml");
 
 const result = {
@@ -114,5 +114,5 @@ if (asJson) {
   }
   const d = result.deploy;
   console.log(`vi  Merge to live: ${d.live ? `median ${d.medianSec}s (${d.rangeSec.join("-")}s) over ${d.live} deploys` : "no deploys measured"}`);
-  console.log(`iv  Heartbeat: ${pct(result.heartbeat.passRate)}`);
+  console.log(`Heartbeat workflow pass rate: ${pct(result.heartbeat.passRate)}`);
 }

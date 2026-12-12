@@ -22,7 +22,10 @@ Needs the GitHub CLI signed in (`gh auth login`). Add `--json` for machine-reada
 |---|---|
 | v Backend build time | Median and range of each CI job and its build step |
 | vi Build to deployment time | Median merge-to-live time from the Deploy time workflow |
-| iv Heartbeat | Pass rate of the Production heartbeat workflow |
+| Heartbeat workflow health | Pass rate of the Production heartbeat workflow |
 | xv CI pass rate | Passed ÷ finished CI runs |
 
 PR and review counts (vii, viii, ix) come from `scripts/metrics/github_metrics.py`.
+
+Metric IV uses the mean readiness latency of successful heartbeats. See the
+[history reporting command](../e2e/README.md#metric-iv-and-go-live-checklist).
