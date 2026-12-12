@@ -24,6 +24,12 @@ their existing routes and behavior.
   proposed plan before it takes effect.
 - If the saved profile now has fewer training days than the plan, the review
   shrinks the plan to the profile's days without asking Jev.
+- `POST /workouts/plan` falls back to a deterministic, rule-based plan when
+  the AI is not configured, the provider fails, or its plan is invalid. The
+  response includes `"source": "ai"` or `"source": "fallback"` so the page can
+  say which one it shows. The fallback uses only the selected equipment, rotates
+  full-body, upper-body and lower-body sessions, and passes the same rep and set
+  rules as the model.
 - Each provider call times out after 15 seconds. A review can make two calls,
   so it can take up to about 30 seconds, and the page says so.
 - **Start a new plan** generates a replacement, for example after changing

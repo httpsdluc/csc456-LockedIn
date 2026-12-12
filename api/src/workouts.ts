@@ -157,6 +157,42 @@ function totalSets(plan: Plan): number {
   return plan.sessions.flatMap((session) => session.exercises).reduce((sum, exercise) => sum + exercise.sets, 0);
 }
 
+const fallbackFocuses = ["Full body", "Upper body", "Lower body"] as const;
+const fallbackExercises = {
+  bodyweight: {
+    "Full body": ["Burpee", "Squat to push-up", "Mountain climber", "Bear crawl"],
+    "Upper body": ["Push-up", "Pike push-up", "Chair dip", "Plank"],
+    "Lower body": ["Bodyweight squat", "Reverse lunge", "Glute bridge", "Wall sit"],
+  },
+  dumbbells: {
+    "Full body": ["Dumbbell thruster", "Renegade row", "Dumbbell swing", "Farmer carry"],
+    "Upper body": ["Dumbbell press", "Dumbbell row", "Shoulder press", "Dumbbell curl"],
+    "Lower body": ["Goblet squat", "Romanian deadlift", "Dumbbell lunge", "Calf raise"],
+  },
+  gym: {
+    "Full body": ["Deadlift", "Push press", "Cable row", "Hip thrust"],
+    "Upper body": ["Bench press", "Lat pulldown", "Seated cable row", "Shoulder press"],
+    "Lower body": ["Back squat", "Leg press", "Romanian deadlift", "Leg curl"],
+  },
+} as const;
+
+// Used when the AI is unavailable: 3 sets per exercise, with 2/3/4 exercises for beginner/intermediate/advanced.
+// That keeps every session's total inside setsPerSession for all goals (bulk adds 2 per end).
+function fallbackPlan(profile: Profile): Plan {
+  const [minReps, maxReps] = repRanges[profile.goal];
+  const count = { beginner: 2, intermediate: 3, advanced: 4 }[profile.fitnessLevel];
+  return {
+    sessions: Array.from({ length: profile.workoutDaysPerWeek }, (_, index) => {
+      const focus = fallbackFocuses[index % fallbackFocuses.length]!;
+      const names = fallbackExercises[profile.equipment][focus].slice(0, count);
+      return {
+        title: `Day ${index + 1}: ${focus}`,
+        exercises: names.map((name) => ({ name, sets: 3, target: `${minReps}–${maxReps} reps` })),
+      };
+    }),
+  };
+}
+
 export function createWorkoutRouter(apiKey: string | undefined, now: () => Date): Router {
   const router = Router();
 
@@ -238,12 +274,14 @@ export function createWorkoutRouter(apiKey: string | undefined, now: () => Date)
   router.post("/plan", async (req, res) => {
     const profile = readProfile(req.body);
     if (!profile) return res.status(400).json({ error: "VALIDATION_ERROR", message: "Provide a valid goal, fitness level, equipment and 1–7 workout days." });
-    if (!apiKey) return res.status(503).json({ error: "UNAVAILABLE", message: "Workout plans are not available right now. Try again later." });
-    try {
-      return res.json(await generate(profile));
-    } catch {
-      return res.status(502).json({ error: "UPSTREAM_ERROR", message: "Could not generate a workout plan. Try again." });
+    if (apiKey) {
+      try {
+        return res.json({ ...await generate(profile), source: "ai" });
+      } catch {
+        // Fall through to the rule-based plan when the provider fails or returns an invalid plan.
+      }
     }
+    return res.json({ ...fallbackPlan(profile), source: "fallback" });
   });
 
   router.post("/review", async (req, res) => {
