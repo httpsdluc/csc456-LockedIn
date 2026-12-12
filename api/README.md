@@ -48,6 +48,7 @@ The coverage report prints in the terminal and in the CI log for every PR. An HT
 | `GIT_SHA` | `dev` | Commit being run. `/health` reports the first 7 characters so we can tell which deploy is live. On Render this falls back to `RENDER_GIT_COMMIT`, so it doesn't need setting. |
 | `CORS_ORIGIN` | `*` | The web app's URL once it's deployed. Lock this down before real users. |
 | `SEED_FIXTURES` | `true` | Set to `false` to start with no meals. |
+| `OPENROUTER_API_KEY` | unset | Key for AI workout plans. Unset means `/workouts/plan` returns the rule-based plan and `/workouts/review` returns 503. Set it in your shell locally and in the Render dashboard in production. Never commit it. |
 
 ## Code layout
 
