@@ -70,6 +70,15 @@ describe("ProfileForm in live mode", () => {
     expect(storedProfile()).toBeNull();
   });
 
+  it("clears an old browser copy when the server has no profile", async () => {
+    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(PROFILE));
+    fetchMock.mockResolvedValueOnce(json(404, {}));
+    render(<ProfileForm />);
+
+    expect(await screen.findByTestId("profile-new")).toBeInTheDocument();
+    expect(storedProfile()).toBeNull();
+  });
+
   it("shows the server's error and loads again on Try again", async () => {
     fetchMock
       .mockResolvedValueOnce(json(500, { error: { message: "Database is down" } }))

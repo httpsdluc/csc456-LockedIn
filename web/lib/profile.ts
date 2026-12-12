@@ -115,6 +115,17 @@ export function saveProfile(profile: Profile, storage?: StorageLike): boolean {
   }
 }
 
+// Removes the browser copy, for example when the server has no profile.
+export function clearSavedProfile(): void {
+  try {
+    (globalThis as { localStorage?: Pick<Storage, "removeItem"> }).localStorage?.removeItem(
+      PROFILE_STORAGE_KEY,
+    );
+  } catch {
+    // Storage is blocked: there is no copy to clear.
+  }
+}
+
 function subscribe(onChange: () => void) {
   // "storage" fires when another tab changes the profile.
   window.addEventListener("storage", onChange);

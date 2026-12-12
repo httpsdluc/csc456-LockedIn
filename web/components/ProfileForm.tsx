@@ -11,6 +11,7 @@ import {
   MAX_CALORIE_GOAL,
   MIN_CALORIE_GOAL,
   ProfileError,
+  clearSavedProfile,
   fetchProfile,
   putProfile,
   saveProfile,
@@ -91,8 +92,10 @@ function LiveProfileForm({ apiUrl }: { apiUrl: string }) {
     fetchProfile(apiUrl).then(
       (profile) => {
         if (!active) return;
-        // Keep a copy in this browser so the dashboard and workouts use the same profile.
+        // Keep this browser's copy in step with the server, so the dashboard
+        // and workouts use the same profile (or none).
         if (profile) saveProfile(profile);
+        else clearSavedProfile();
         setState({ status: "ready", profile });
       },
       (err: unknown) => {
