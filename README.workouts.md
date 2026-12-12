@@ -22,6 +22,7 @@ their existing routes and behavior.
   schedule, or adjust training volume. The API checks the recommendation
   before asking DeepSeek to draft a replacement. Users review and accept the
   proposed plan before it takes effect.
+- When increasing volume, the API sends the model exact per-session set targets and retries once if the drafted plan misses them.
 - If the saved profile now has fewer training days than the plan, the review
   shrinks the plan to the profile's days without asking Jev.
 - `POST /workouts/plan` falls back to a deterministic, rule-based plan when
