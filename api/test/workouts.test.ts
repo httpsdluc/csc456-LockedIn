@@ -4,10 +4,11 @@ import { buildApp } from "./helpers.js";
 
 const profile = { goal: "maintain", fitnessLevel: "beginner", workoutDaysPerWeek: 4 };
 const exercise = { name: "Squat", sets: 2, target: "8 reps" };
-const makePlan = (days: number, sets = 2) => ({
+const makePlan = (days: number, sets = 3, target = exercise.target, count = 2) => ({
   sessions: Array.from({ length: days }, (_, i) => ({
     title: `Strength ${i + 1}`,
-    exercises: [{ ...exercise, sets }],
+    exercises: Array.from({ length: count }, (_, j) =>
+      j === 0 ? { ...exercise, sets, target } : { name: `Hold ${j}`, sets, target: "30 seconds" }),
   })),
 });
 const plan = makePlan(4);
@@ -45,6 +46,28 @@ describe("workout plans", () => {
       provider: { only: ["mistral"], allow_fallbacks: false },
       response_format: { type: "json_schema" },
     });
+    expect(JSON.parse(JSON.parse(String(init?.body)).messages[1].content).rules)
+      .toEqual({ repRange: [8, 15], setsPerSession: [4, 10] });
+  });
+
+  it.each([
+    [{ goal: "cut", fitnessLevel: "beginner" }, { repRange: [10, 20], setsPerSession: [4, 10] }, 2],
+    [{ goal: "bulk", fitnessLevel: "intermediate" }, { repRange: [6, 12], setsPerSession: [8, 16] }, 3],
+    [{ goal: "bulk", fitnessLevel: "advanced" }, { repRange: [6, 12], setsPerSession: [10, 20] }, 4],
+  ])("sends goal and level rules to the model %#", async (fields, rules, count) => {
+    const fetch = stubFetch().mockResolvedValueOnce(completion(makePlan(4, 3, "10 reps", count)));
+    expect((await request(app()).post("/workouts/plan").send({ ...profile, ...fields })).status).toBe(200);
+    expect(JSON.parse(JSON.parse(String(fetch.mock.calls[0]![1]?.body)).messages[1].content).rules).toEqual(rules);
+  });
+
+  it.each([
+    ["too few sets for the level", makePlan(4, 1)],
+    ["too many sets for the level", makePlan(4, 3, exercise.target, 4)],
+    ["reps outside the goal range", makePlan(4, 3, "3–5 reps")],
+    ["a rep range that ends outside the goal range", makePlan(4, 3, "12–20 reps")],
+  ])("rejects a plan with %s", async (_, output) => {
+    stubFetch().mockResolvedValueOnce(completion(output));
+    expect((await request(app()).post("/workouts/plan").send(profile)).status).toBe(502);
   });
 
   it.each([{}, { ...profile, workoutDaysPerWeek: 0 }, { ...profile, equipment: "pool" },
