@@ -23,6 +23,12 @@ and the request and response shapes are in [CONTRACT.md](../CONTRACT.md).
 | Large frontier chat model | Strongest writing quality | Costs more per request and is slower. A weekly plan of 1–7 short sessions does not need it. | Not used. |
 | **DeepSeek V4.1 Flash 1017 for plans, Jev for review decisions** | DeepSeek supports strict JSON-schema output, is fast and low cost, and the pinned snapshot keeps output stable. Jev returns one choice from a fixed list with a confidence score, so the decision can be checked and tested. | Two model calls on a review, and both depend on OpenRouter. | **Chosen.** |
 
+Sources: [DeepSeek V4.1 Flash 1017 on OpenRouter](https://openrouter.ai/deepseek/deepseek-v4.1-flash-1017),
+[the same model in Mistral's docs, including JSON-schema output](https://docs.mistral.ai/models/deepseek-v4-flash-1017),
+[Jev 1.14 on OpenRouter](https://openrouter.ai/typesafe/jev-1.14),
+[Jev guide and the `/api/alpha/decisions` endpoint](https://openrouter.ai/docs/guides/community/jev),
+and [OpenRouter bring-your-own-key](https://openrouter.ai/docs/guides/overview/auth/byok).
+
 Both models are called through OpenRouter from the Express API, so there is
 one server-side key (`OPENROUTER_API_KEY`) and the browser never sees
 provider credentials. DeepSeek requests are restricted to the Mistral provider
@@ -54,6 +60,12 @@ any check is never shown. The user gets a "try again" error instead.
 Each check-in records the week, the session and one result: `completed`,
 `too_easy`, `too_hard`, `skipped` or `schedule_conflict`. The browser sends up
 to four weeks of check-ins with the current plan to `POST /workouts/review`.
+The API rejects the request with 400 unless each check-in's week is a Monday
+within the last four weeks, each session number exists in the plan, and each
+week and session pair appears only once.
+
+If the saved profile now has fewer training days than the plan, the API skips
+the steps below and asks DeepSeek to shrink the plan to the profile's days.
 
 **Step 1: Jev picks one action.** It chooses from a fixed list:
 
@@ -98,7 +110,8 @@ responses.
 - Plans and check-ins stay in the user's browser. The API does not store
   them, and only the profile fields, plan and check-ins are sent to the
   models.
-- Provider calls time out after 15 seconds. If the key is missing the API
+- Each provider call times out after 15 seconds. A review can make two calls
+  (Jev, then DeepSeek), so it can take up to about 30 seconds. If the key is missing the API
   returns 503, and a provider failure or invalid output returns 502. The rest
   of the app keeps working.
 
