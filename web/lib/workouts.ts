@@ -13,6 +13,21 @@ export const EQUIPMENT = {
 } as const;
 export type Equipment = keyof typeof EQUIPMENT;
 
+export const SESSION_LENGTHS = {
+  20: "20 minutes",
+  30: "30 minutes",
+  45: "45 minutes",
+  60: "60 minutes",
+} as const;
+export type SessionMinutes = keyof typeof SESSION_LENGTHS;
+
+export const FOCUS_OPTIONS = {
+  balanced: "Balanced",
+  upper_body: "Upper body",
+  lower_body: "Lower body",
+} as const;
+export type Focus = keyof typeof FOCUS_OPTIONS;
+
 export const CHECK_IN_RESULTS = {
   completed: "Completed · about right",
   too_easy: "Completed · too easy",
@@ -28,6 +43,8 @@ export type CheckIn = {
 
 export type WorkoutProfile = Pick<Profile, "goal" | "fitnessLevel" | "workoutDaysPerWeek"> & {
   equipment: Equipment;
+  sessionMinutes: SessionMinutes;
+  focus: Focus;
 };
 export type WorkoutReview =
   | { action: "keep_plan"; plan: null }
