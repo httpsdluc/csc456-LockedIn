@@ -120,7 +120,7 @@ plan. A review that changes volume keeps the rep range but may move outside the
 set range.
 
 ```json
-{"sessions":[{"title":"Full body","exercises":[{"name":"Bodyweight squat","sets":2,"target":"8–12 reps"}]}],"source":"ai"}
+{"sessions":[{"title":"Full body","exercises":[{"name":"Bodyweight squat","sets":3,"target":"10–12 reps"},{"name":"Plank","sets":3,"target":"30 seconds"}]}],"source":"ai"}
 ```
 
 ### POST /workouts/review
