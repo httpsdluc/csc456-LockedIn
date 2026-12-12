@@ -64,3 +64,15 @@ The markdown table is a snapshot, not a threshold: read it per branch by running
 `OPENROUTER_API_KEY` belongs in the environment of the process that starts the
 API, or in an untracked `.env`. Never commit a key, and never put one on the
 command line of a script you might paste into an issue.
+
+## First measurement (Dec 12)
+
+`--samples 9 --reviews` against a local API with a real key:
+
+| Branch | AI plans passing all rules | Review scenarios matching | Plan latency p50 / p95 |
+| --- | --- | --- | --- |
+| Fallback plan (#62) | 9/9 | 4/5: "three sessions too easy" returned 502 | 1230 / 1717 ms |
+| Reliable volume increases (#64) | 9/9 | 5/5 | 1262 / 2770 ms |
+
+On #62 the "too easy" scenario failed 3 of 5 times. On #64 it passed 5 of 5,
+and every scenario passed in all 5 runs.
