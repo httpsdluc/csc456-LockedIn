@@ -14,7 +14,6 @@
     "test": "npm run test:coverage",
     "test:coverage": "tsc --noEmit && vitest run --coverage",
     "lint": "eslint .",
-    "test": "tsc --noEmit && vitest run --coverage",
     "test:watch": "vitest"
   },
   "dependencies": {
