@@ -1,12 +1,10 @@
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
 
-// Bricolage Grotesque for the wordmark, headings and big numbers;
-// Figtree for everything else.
-const fonts = {
-  "--font-display": "'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif",
-  fontFamily: "'Figtree', ui-sans-serif, system-ui, sans-serif",
-} as CSSProperties;
+// Fonts are loaded in app/layout.tsx with next/font.
+const fonts: CSSProperties = {
+  fontFamily: "var(--font-body), ui-sans-serif, system-ui, sans-serif",
+};
 
 const NAV = [
   { href: "/", label: "Dashboard" },
@@ -22,13 +20,6 @@ type PageShellProps = {
 export default function PageShell({ current, children }: PageShellProps) {
   return (
     <main className="min-h-screen bg-[#13122B] text-[#F1F0FA] [color-scheme:dark]" style={fonts}>
-      <link rel="preconnect" href="https://fonts.googleapis.com" />
-      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700&display=swap"
-      />
-
       <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
         <header className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div>
