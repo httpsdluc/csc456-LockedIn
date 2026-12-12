@@ -68,6 +68,9 @@ async function openWorkouts(page: Page, profile = savedProfile) {
   );
   await page.goto("/workouts");
   await expect(page.getByRole("heading", { level: 2, name: "Weekly workout plan" })).toBeVisible();
+  // The button only enables once React has hydrated and read the saved profile.
+  // Choosing options before that is lost when hydration resets the form.
+  await expect(page.getByTestId("generate-workout")).toBeEnabled();
 }
 
 async function mockPlan(page: Page, plan: Plan, bodies: PlanBody[] = []) {
