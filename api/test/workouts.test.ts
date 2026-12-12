@@ -29,6 +29,16 @@ const stubFetch = () => {
   vi.stubGlobal("fetch", fetch);
   return fetch;
 };
+const planWithTotals = (totals: number[]) => ({
+  sessions: totals.map((total, i) => ({
+    title: `Strength ${i + 1}`,
+    exercises: [
+      { ...exercise, sets: Math.ceil(total / 2) },
+      { ...exercise, name: "Hold", sets: total - Math.ceil(total / 2), target: "30 seconds" },
+    ],
+  })),
+});
+const tooEasy = checkIns.map((entry) => ({ ...entry, result: "too_easy" }));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -182,10 +192,75 @@ describe("workout review", () => {
     ["reduce_volume", "too_hard", plan, 502],
     ["increase_volume", "too_easy", makePlan(4, 3), 502],
   ] as const)("validates a %s proposal against the current set count", async (action, result, revision, status) => {
-    stubFetch().mockResolvedValueOnce(decision(action)).mockResolvedValueOnce(completion(revision));
+    // Invalid outputs are retried once, so both attempts get the same revision.
+    stubFetch().mockResolvedValueOnce(decision(action))
+      .mockResolvedValueOnce(completion(revision))
+      .mockResolvedValueOnce(completion(revision));
     const history = checkIns.map((entry) => ({ ...entry, result }));
     const res = await request(app()).post("/workouts/review").send({ ...review, checkIns: history });
     expect(res.status).toBe(status);
+  });
+
+  it("sends exact per-session set targets when increasing volume", async () => {
+    const revised = planWithTotals([7, 7, 6, 6]);
+    const fetch = stubFetch().mockResolvedValueOnce(decision("increase_volume"))
+      .mockResolvedValueOnce(completion(revised));
+    const res = await request(app()).post("/workouts/review").send({ ...review, checkIns: tooEasy });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ action: "increase_volume", plan: revised });
+    expect(JSON.parse(JSON.parse(String(fetch.mock.calls[1]![1]?.body)).messages[1].content).rules.sessionSets)
+      .toEqual([7, 7, 6, 6]);
+  });
+
+  it("targets the lowest-set sessions first when increasing volume", async () => {
+    const current = planWithTotals([8, 6, 6, 6]);
+    const revised = planWithTotals([8, 7, 7, 6]);
+    const fetch = stubFetch().mockResolvedValueOnce(decision("increase_volume"))
+      .mockResolvedValueOnce(completion(revised));
+    const res = await request(app()).post("/workouts/review").send({ ...review, plan: current, checkIns: tooEasy });
+    expect(res.status).toBe(200);
+    expect(JSON.parse(JSON.parse(String(fetch.mock.calls[1]![1]?.body)).messages[1].content).rules.sessionSets)
+      .toEqual([8, 7, 7, 6]);
+  });
+
+  it("accepts a valid plan on the second attempt after an invalid one", async () => {
+    const revised = planWithTotals([7, 7, 6, 6]);
+    const fetch = stubFetch().mockResolvedValueOnce(decision("increase_volume"))
+      .mockResolvedValueOnce(completion(planWithTotals([7, 7, 7, 6])))
+      .mockResolvedValueOnce(completion(revised));
+    const res = await request(app()).post("/workouts/review").send({ ...review, checkIns: tooEasy });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ action: "increase_volume", plan: revised });
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("rejects the revision after two invalid plans", async () => {
+    stubFetch().mockResolvedValueOnce(decision("increase_volume"))
+      .mockResolvedValueOnce(completion(planWithTotals([7, 7, 7, 6])))
+      .mockResolvedValueOnce(completion(planWithTotals([7, 7, 7, 6])));
+    const res = await request(app()).post("/workouts/review").send({ ...review, checkIns: tooEasy });
+    expect(res.status).toBe(502);
+  });
+
+  it("does not retry when the provider request fails", async () => {
+    const fetch = stubFetch().mockResolvedValueOnce(decision("increase_volume"))
+      .mockResolvedValueOnce(new Response(null, { status: 429 }));
+    const res = await request(app()).post("/workouts/review").send({ ...review, checkIns: tooEasy });
+    expect(res.status).toBe(502);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the plan when every session is already at 20 sets", async () => {
+    const maxed = {
+      sessions: Array.from({ length: 4 }, (_, i) => ({
+        title: `Strength ${i + 1}`,
+        exercises: Array.from({ length: 5 }, () => ({ ...exercise, sets: 4 })),
+      })),
+    };
+    const fetch = stubFetch().mockResolvedValueOnce(decision("increase_volume"));
+    const res = await request(app()).post("/workouts/review").send({ ...review, plan: maxed, checkIns: tooEasy });
+    expect(res.body).toEqual({ action: "keep_plan", plan: null });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it.each([

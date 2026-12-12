@@ -203,7 +203,10 @@ Returns 200 with `action` and `plan`. The action is `keep_plan`,
 the user can accept. The saved profile determines the maximum number of
 training days. Repeated schedule conflicts on the same session can remove
 one day, down to a minimum of one. A lower-confidence recommendation
-keeps the current plan.
+keeps the current plan. For `increase_volume`, the API sends the model exact
+per-session set targets (+1 set on the lowest-set sessions) and retries once
+when the returned plan is invalid; if every session already has 20 sets, the
+plan is kept.
 
 Both endpoints return a 400 for invalid input. `POST /workouts/review` also
 returns 503 when workout AI is unconfigured and 502 when an upstream request or
