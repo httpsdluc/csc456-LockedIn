@@ -14,6 +14,10 @@ their existing routes and behavior.
   fitness level sets the total sets per session, with extra volume for a
   bulk. The API sends these rules to the model and rejects any plan that
   breaks them.
+- The Workouts page lets users pick a session length (20/30/45/60 minutes,
+  which caps exercises per session at 3/4/5/5) and a focus (balanced, upper
+  body, or lower body). Both are sent with plan and review requests and are
+  optional with backward-compatible defaults.
 - The Workouts page saves the active plan and weekly session check-ins in
   browser storage. Users can record completion, difficulty, skips, or
   scheduling conflicts.

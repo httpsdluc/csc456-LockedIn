@@ -166,7 +166,12 @@ a fixed list using the current plan and recent check-ins.
 Request a plan with `goal` (`cut`, `maintain`, or `bulk`), `fitnessLevel`
 (`beginner`, `intermediate`, or `advanced`), `workoutDaysPerWeek` (integer
 from 1 to 7), and optional `equipment` (`bodyweight`, `dumbbells`, or
-`gym`, default `bodyweight`). A saved profile with zero workout days does
+`gym`, default `bodyweight`). Two more optional fields control the session:
+`sessionMinutes` (`20`, `30`, `45`, or `60`, default `45`) caps the exercises
+per session at 3, 4, 5, and 5 respectively, and `focus` (`balanced`,
+`upper_body`, or `lower_body`, default `balanced`) biases sessions toward
+that area while keeping at least one full-body or opposite-area session per
+week when there are 2+ workout days. A saved profile with zero workout days does
 not generate a plan.
 
 Returns 200 with `sessions` and `source`. `source` is `ai` when the model
@@ -182,7 +187,9 @@ The goal sets the allowed rep range: 10–20 reps for `cut`, 8–15 for
 fitness level sets each session's total sets: 4–10 for `beginner`, 6–14 for
 `intermediate`, and 8–18 for `advanced`, with 2 more at both ends for `bulk`
 (at most 20). A model plan outside these limits is replaced by the fallback
-plan. A review that changes volume keeps the rep range but may move outside the
+plan. The session length is enforced the same way: a session with more
+exercises than `maxExercisesPerSession` (3 for 20 minutes, 4 for 30, 5 for
+45 and 60) is invalid. A review that changes volume keeps the rep range but may move outside the
 set range.
 
 ```json
@@ -205,8 +212,9 @@ training days. Repeated schedule conflicts on the same session can remove
 one day, down to a minimum of one. A lower-confidence recommendation
 keeps the current plan. For `increase_volume`, the API sends the model exact
 per-session set targets (+1 set on the lowest-set sessions) and retries once
-when the returned plan is invalid; if every session already has 20 sets, the
-plan is kept.
+when the returned plan is invalid. A session can hold at most 4 sets per allowed
+exercise (12 for 20 minutes, 16 for 30, 20 otherwise); if every session is
+already full, the plan is kept.
 
 Both endpoints return a 400 for invalid input. `POST /workouts/review` also
 returns 503 when workout AI is unconfigured and 502 when an upstream request or

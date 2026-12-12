@@ -32,10 +32,14 @@ it("uses the saved profile, remembers check-ins, and applies a revised plan only
 
   const initial = render(<WorkoutsPage />);
   fireEvent.change(screen.getByLabelText("Available equipment"), { target: { value: "dumbbells" } });
+  expect(screen.getByLabelText("Session length")).toHaveValue("45");
+  expect(screen.getByLabelText("Focus")).toHaveValue("balanced");
+  fireEvent.change(screen.getByLabelText("Session length"), { target: { value: "30" } });
+  fireEvent.change(screen.getByLabelText("Focus"), { target: { value: "upper_body" } });
   fireEvent.click(screen.getByRole("button", { name: "Generate workout plan" }));
   await screen.findByText("Workout plan saved.");
   expect(fetch).toHaveBeenNthCalledWith(1, "https://api.example.test/workouts/plan", expect.objectContaining({
-    body: JSON.stringify({ goal: "cut", fitnessLevel: "beginner", workoutDaysPerWeek: 4, equipment: "dumbbells" }),
+    body: JSON.stringify({ goal: "cut", fitnessLevel: "beginner", workoutDaysPerWeek: 4, equipment: "dumbbells", sessionMinutes: 30, focus: "upper_body" }),
   }));
   fireEvent.change(screen.getByLabelText("Workout 4 check-in"), { target: { value: "schedule_conflict" } });
   initial.unmount();
@@ -56,6 +60,7 @@ it("uses the saved profile, remembers check-ins, and applies a revised plan only
     { week: "2026-11-16", session: 4, result: "schedule_conflict" },
     { week: "2026-11-23", session: 4, result: "schedule_conflict" },
   ]);
+  expect(JSON.parse(String(fetch.mock.calls[1]![1]?.body))).toMatchObject({ sessionMinutes: 30, focus: "upper_body" });
   fireEvent.click(within(proposal).getByRole("button", { name: "Accept updated plan" }));
   expect(within(active).queryByText(/Workout 4/)).not.toBeInTheDocument();
   expect(screen.getByText("Updated workout plan saved.")).toBeInTheDocument();
@@ -74,4 +79,26 @@ it("points users without a saved profile to setup", () => {
   render(<WorkoutsPage />);
   expect(screen.getByRole("link", { name: "fitness profile" })).toHaveAttribute("href", "/profile");
   expect(screen.getByRole("button", { name: "Generate workout plan" })).toBeDisabled();
+});
+
+it("falls back to default session length and focus for saved data without them", async () => {
+  vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.test");
+  vi.setSystemTime(new Date("2026-11-16T12:00:00Z"));
+  localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify({
+    goal: "cut", fitnessLevel: "beginner", workoutDaysPerWeek: 4, dailyCalorieGoal: 2400,
+  }));
+  localStorage.setItem("lockedin.workouts.v1", JSON.stringify({
+    plan, equipment: "dumbbells", startedWeek: "2026-11-16", checkIns: [],
+  }));
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json(plan));
+  vi.stubGlobal("fetch", fetch);
+
+  render(<WorkoutsPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Start a new plan" }));
+  expect(screen.getByLabelText("Session length")).toHaveValue("45");
+  expect(screen.getByLabelText("Focus")).toHaveValue("balanced");
+  fireEvent.click(screen.getByTestId("generate-workout"));
+  await screen.findByText("Workout plan saved.");
+  expect(JSON.parse(String(fetch.mock.calls[0]![1]?.body)))
+    .toMatchObject({ sessionMinutes: 45, focus: "balanced" });
 });

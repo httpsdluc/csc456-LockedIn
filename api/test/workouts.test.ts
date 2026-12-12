@@ -56,19 +56,30 @@ describe("workout plans", () => {
       provider: { only: ["mistral"], allow_fallbacks: false },
       response_format: { type: "json_schema" },
     });
+    expect(JSON.parse(JSON.parse(String(init?.body)).messages[1].content).profile)
+      .toEqual({ ...profile, equipment: "bodyweight", sessionMinutes: 45, focus: "balanced" });
     expect(JSON.parse(JSON.parse(String(init?.body)).messages[1].content).rules)
-      .toEqual({ repRange: [8, 15], setsPerSession: [4, 10] });
+      .toEqual({ repRange: [8, 15], setsPerSession: [4, 10], maxExercisesPerSession: 5 });
   });
 
   it.each([
-    [{ goal: "cut", fitnessLevel: "beginner" }, { repRange: [10, 20], setsPerSession: [4, 10] }, 2],
-    [{ goal: "bulk", fitnessLevel: "intermediate" }, { repRange: [6, 12], setsPerSession: [8, 16] }, 3],
-    [{ goal: "bulk", fitnessLevel: "advanced" }, { repRange: [6, 12], setsPerSession: [10, 20] }, 4],
+    [{ goal: "cut", fitnessLevel: "beginner" }, { repRange: [10, 20], setsPerSession: [4, 10], maxExercisesPerSession: 5 }, 2],
+    [{ goal: "bulk", fitnessLevel: "intermediate" }, { repRange: [6, 12], setsPerSession: [8, 16], maxExercisesPerSession: 5 }, 3],
+    [{ goal: "bulk", fitnessLevel: "advanced" }, { repRange: [6, 12], setsPerSession: [10, 20], maxExercisesPerSession: 5 }, 4],
   ])("sends goal and level rules to the model %#", async (fields, rules, count) => {
     const fetch = stubFetch().mockResolvedValueOnce(completion(makePlan(4, 3, "10 reps", count)));
     expect((await request(app()).post("/workouts/plan").send({ ...profile, ...fields })).status).toBe(200);
     expect(JSON.parse(JSON.parse(String(fetch.mock.calls[0]![1]?.body)).messages[1].content).rules).toEqual(rules);
   });
+
+  it.each([[20, 3], [30, 4], [45, 5], [60, 5]] as const)(
+    "caps exercises per session by the session length %#", async (sessionMinutes, cap) => {
+      const fetch = stubFetch().mockResolvedValueOnce(completion(makePlan(4, 3, "10 reps", cap)));
+      expect((await request(app()).post("/workouts/plan")
+        .send({ ...profile, fitnessLevel: "advanced", sessionMinutes })).status).toBe(200);
+      expect(JSON.parse(JSON.parse(String(fetch.mock.calls[0]![1]?.body)).messages[1].content).rules)
+        .toEqual({ repRange: [8, 15], setsPerSession: [8, 18], maxExercisesPerSession: cap });
+    });
 
   it.each([
     ["too few sets for the level", makePlan(4, 1)],
@@ -82,8 +93,17 @@ describe("workout plans", () => {
     expect(res.body.source).toBe("fallback");
   });
 
+  it("falls back when a session has more exercises than the session length allows", async () => {
+    stubFetch().mockResolvedValueOnce(completion(makePlan(4, 2, exercise.target, 4)));
+    const res = await request(app()).post("/workouts/plan").send({ ...profile, sessionMinutes: 20 });
+    expect(res.status).toBe(200);
+    expect(res.body.source).toBe("fallback");
+  });
+
   it.each([{}, { ...profile, workoutDaysPerWeek: 0 }, { ...profile, equipment: "pool" },
-    { ...profile, fitnessLevel: "new" }, null])("rejects invalid profiles %#", async (body) => {
+    { ...profile, fitnessLevel: "new" }, { ...profile, sessionMinutes: 25 },
+    { ...profile, sessionMinutes: "45" }, { ...profile, focus: "arms" }, { ...profile, focus: 5 },
+    null])("rejects invalid profiles %#", async (body) => {
     expect((await request(app()).post("/workouts/plan").send(body ?? "null")).status).toBe(400);
   });
 
@@ -99,31 +119,44 @@ describe("workout plans", () => {
   const goals = ["cut", "maintain", "bulk"] as const;
   const levels = ["beginner", "intermediate", "advanced"] as const;
   const equipment = ["bodyweight", "dumbbells", "gym"] as const;
+  const sessionOptions = [20, 30, 45, 60] as const;
+  const focusOptions = ["balanced", "upper_body", "lower_body"] as const;
   const repLimits = { cut: [10, 20], maintain: [8, 15], bulk: [6, 12] } as const;
   const setLimits = { beginner: [4, 10], intermediate: [6, 14], advanced: [8, 18] } as const;
+  const exerciseCaps = { 20: 3, 30: 4, 45: 5, 60: 5 } as const;
+  const focusRotations = {
+    balanced: ["Full body", "Upper body", "Lower body"],
+    upper_body: ["Upper body", "Full body"],
+    lower_body: ["Lower body", "Full body"],
+  } as const;
   const combos = goals.flatMap((goal) => levels.flatMap((fitnessLevel) => equipment.flatMap((equip) =>
-    [1, 2, 3, 4, 5, 6, 7].map((workoutDaysPerWeek) => ({ goal, fitnessLevel, equipment: equip, workoutDaysPerWeek })))));
+    sessionOptions.flatMap((sessionMinutes) => focusOptions.map((focus) =>
+      ({ goal, fitnessLevel, equipment: equip, sessionMinutes, focus }))))));
 
   it.each(combos)("builds a fallback plan that follows the rules %#", async (body) => {
     const { app: unconfigured } = buildApp();
-    const res = await request(unconfigured).post("/workouts/plan").send(body);
-    expect(res.status).toBe(200);
-    expect(res.body.source).toBe("fallback");
-    expect(res.body.sessions).toHaveLength(body.workoutDaysPerWeek);
-    const bulk = body.goal === "bulk" ? 2 : 0;
-    const [minSets, maxSets] = setLimits[body.fitnessLevel];
-    const [minReps, maxReps] = repLimits[body.goal];
-    for (const session of res.body.sessions as { exercises: { sets: number; target: string }[] }[]) {
-      expect(session.exercises.length).toBeGreaterThanOrEqual(1);
-      expect(session.exercises.length).toBeLessThanOrEqual(5);
-      const total = session.exercises.reduce((sum, exercise) => sum + exercise.sets, 0);
-      expect(total).toBeGreaterThanOrEqual(minSets + bulk);
-      expect(total).toBeLessThanOrEqual(Math.min(maxSets + bulk, 20));
-      for (const exercise of session.exercises) {
-        expect(exercise.sets).toBeGreaterThanOrEqual(1);
-        expect(exercise.sets).toBeLessThanOrEqual(4);
-        expect(exercise.target).toBe(`${minReps}–${maxReps} reps`);
-      }
+    for (let workoutDaysPerWeek = 1; workoutDaysPerWeek <= 7; workoutDaysPerWeek++) {
+      const res = await request(unconfigured).post("/workouts/plan").send({ ...body, workoutDaysPerWeek });
+      expect(res.status).toBe(200);
+      expect(res.body.source).toBe("fallback");
+      expect(res.body.sessions).toHaveLength(workoutDaysPerWeek);
+      const bulk = body.goal === "bulk" ? 2 : 0;
+      const [minSets, maxSets] = setLimits[body.fitnessLevel];
+      const [minReps, maxReps] = repLimits[body.goal];
+      const rotation = focusRotations[body.focus];
+      res.body.sessions.forEach((session: { title: string; exercises: { sets: number; target: string }[] }, index: number) => {
+        expect(session.title).toBe(`Day ${index + 1}: ${rotation[index % rotation.length]}`);
+        expect(session.exercises.length).toBeGreaterThanOrEqual(1);
+        expect(session.exercises.length).toBeLessThanOrEqual(exerciseCaps[body.sessionMinutes]);
+        const total = session.exercises.reduce((sum, exercise) => sum + exercise.sets, 0);
+        expect(total).toBeGreaterThanOrEqual(minSets + bulk);
+        expect(total).toBeLessThanOrEqual(Math.min(maxSets + bulk, 20));
+        for (const exercise of session.exercises) {
+          expect(exercise.sets).toBeGreaterThanOrEqual(1);
+          expect(exercise.sets).toBeLessThanOrEqual(4);
+          expect(exercise.target).toBe(`${minReps}–${maxReps} reps`);
+        }
+      });
     }
   });
 
@@ -259,6 +292,20 @@ describe("workout review", () => {
     };
     const fetch = stubFetch().mockResolvedValueOnce(decision("increase_volume"));
     const res = await request(app()).post("/workouts/review").send({ ...review, plan: maxed, checkIns: tooEasy });
+    expect(res.body).toEqual({ action: "keep_plan", plan: null });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the plan when 20-minute sessions already hold 3 exercises of 4 sets", async () => {
+    const full = {
+      sessions: Array.from({ length: 4 }, (_, i) => ({
+        title: `Short ${i + 1}`,
+        exercises: Array.from({ length: 3 }, () => ({ ...exercise, sets: 4 })),
+      })),
+    };
+    const fetch = stubFetch().mockResolvedValueOnce(decision("increase_volume"));
+    const res = await request(app()).post("/workouts/review")
+      .send({ ...review, sessionMinutes: 20, plan: full, checkIns: tooEasy });
     expect(res.body).toEqual({ action: "keep_plan", plan: null });
     expect(fetch).toHaveBeenCalledTimes(1);
   });

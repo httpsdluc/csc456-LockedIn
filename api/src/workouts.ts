@@ -4,6 +4,8 @@ import { parseDay } from "./dates.js";
 const goals = ["cut", "maintain", "bulk"] as const;
 const levels = ["beginner", "intermediate", "advanced"] as const;
 const equipmentOptions = ["bodyweight", "dumbbells", "gym"] as const;
+const sessionLengths = [20, 30, 45, 60] as const;
+const focusOptions = ["balanced", "upper_body", "lower_body"] as const;
 const results = ["completed", "too_easy", "too_hard", "skipped", "schedule_conflict"] as const;
 
 type Profile = {
@@ -11,6 +13,8 @@ type Profile = {
   fitnessLevel: (typeof levels)[number];
   workoutDaysPerWeek: number;
   equipment: (typeof equipmentOptions)[number];
+  sessionMinutes: (typeof sessionLengths)[number];
+  focus: (typeof focusOptions)[number];
 };
 
 type Exercise = { name: string; sets: number; target: string };
@@ -30,8 +34,14 @@ const weekMs = 7 * 24 * 60 * 60 * 1000;
 // Rep targets follow the goal; sets per session follow the fitness level, with extra volume for a bulk.
 const repRanges = { cut: [10, 20], maintain: [8, 15], bulk: [6, 12] } as const;
 const sessionSets = { beginner: [4, 10], intermediate: [6, 14], advanced: [8, 18] } as const;
+const exerciseCaps = { 20: 3, 30: 4, 45: 5, 60: 5 } as const;
 
-type Rules = { repRange: readonly [number, number]; setsPerSession?: readonly [number, number]; sessionSets?: number[] };
+type Rules = {
+  repRange: readonly [number, number];
+  setsPerSession?: readonly [number, number];
+  sessionSets?: number[];
+  maxExercisesPerSession?: number;
+};
 
 function trainingRules(profile: Profile, action?: Action): Rules {
   const [min, max] = sessionSets[profile.fitnessLevel];
@@ -40,6 +50,7 @@ function trainingRules(profile: Profile, action?: Action): Rules {
   return {
     repRange: repRanges[profile.goal],
     ...(volumeChange ? {} : { setsPerSession: [min + extra, Math.min(max + extra, 20)] as const }),
+    maxExercisesPerSession: exerciseCaps[profile.sessionMinutes],
   };
 }
 
@@ -47,6 +58,7 @@ function followsRules(plan: Plan, rules: Rules): boolean {
   const [minReps, maxReps] = rules.repRange;
   return plan.sessions.every((session, index) => {
     const sets = sessionSetsOf(session);
+    if (rules.maxExercisesPerSession !== undefined && session.exercises.length > rules.maxExercisesPerSession) return false;
     if (rules.setsPerSession && (sets < rules.setsPerSession[0] || sets > rules.setsPerSession[1])) return false;
     if (rules.sessionSets && sets !== rules.sessionSets[index]) return false;
     return session.exercises.every((exercise) => {
@@ -61,8 +73,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function includes<T extends string>(choices: readonly T[], value: unknown): value is T {
-  return typeof value === "string" && choices.some((choice) => choice === value);
+function includes<T>(choices: readonly T[], value: unknown): value is T {
+  return choices.some((choice) => choice === value);
 }
 
 function isInt(value: unknown, min: number, max: number): value is number {
@@ -75,10 +87,12 @@ function isText(value: unknown, max: number): value is string {
 
 function readProfile(value: unknown): Profile | null {
   if (!isRecord(value)) return null;
-  const { goal, fitnessLevel, workoutDaysPerWeek, equipment = "bodyweight" } = value;
+  const { goal, fitnessLevel, workoutDaysPerWeek, equipment = "bodyweight",
+    sessionMinutes = 45, focus = "balanced" } = value;
   if (!includes(goals, goal) || !includes(levels, fitnessLevel) ||
-      !isInt(workoutDaysPerWeek, 1, 7) || !includes(equipmentOptions, equipment)) return null;
-  return { goal, fitnessLevel, workoutDaysPerWeek, equipment };
+      !isInt(workoutDaysPerWeek, 1, 7) || !includes(equipmentOptions, equipment) ||
+      !includes(sessionLengths, sessionMinutes) || !includes(focusOptions, focus)) return null;
+  return { goal, fitnessLevel, workoutDaysPerWeek, equipment, sessionMinutes, focus };
 }
 
 function readPlan(value: unknown, days?: number): Plan | null {
@@ -162,20 +176,29 @@ function totalSets(plan: Plan): number {
   return plan.sessions.reduce((sum, session) => sum + sessionSetsOf(session), 0);
 }
 
-// Exact increase targets: +1 set to up to two of the lowest-set sessions, capped at 20 per session.
-function increaseTargets(plan: Plan): number[] {
+// Most sets a session can hold: 4 sets for each allowed exercise, and never more than 20.
+function maxSessionSets(profile: Profile): number {
+  return Math.min(20, exerciseCaps[profile.sessionMinutes] * 4);
+}
+
+// Exact increase targets: +1 set to up to two of the lowest-set sessions, capped at maxSessionSets.
+function increaseTargets(plan: Plan, cap: number): number[] {
   const totals = plan.sessions.map(sessionSetsOf);
   const targets = [...totals];
   // The sort is stable, so ties keep the earlier session first.
   totals.map((total, index) => [total, index] as const)
-    .filter(([total]) => total < 20)
+    .filter(([total]) => total < cap)
     .sort((a, b) => a[0] - b[0])
     .slice(0, 2)
     .forEach(([, index]) => { targets[index]! += 1; });
   return targets;
 }
 
-const fallbackFocuses = ["Full body", "Upper body", "Lower body"] as const;
+const fallbackFocuses = {
+  balanced: ["Full body", "Upper body", "Lower body"],
+  upper_body: ["Upper body", "Full body"],
+  lower_body: ["Lower body", "Full body"],
+} as const;
 const fallbackExercises = {
   bodyweight: {
     "Full body": ["Burpee", "Squat to push-up", "Jump squat", "Mountain climber"],
@@ -194,18 +217,24 @@ const fallbackExercises = {
   },
 } as const;
 
-// Used when the AI is unavailable: 3 sets per exercise, with 2/3/4 exercises for beginner/intermediate/advanced.
-// That keeps every session's total inside setsPerSession for all goals (bulk adds 2 per end).
+// Used when the AI is unavailable: 2/3/4 exercises for beginner/intermediate/advanced,
+// capped by the session length. Short sessions raise sets per exercise (max 4) so the
+// session still reaches the setsPerSession minimum.
 function fallbackPlan(profile: Profile): Plan {
   const [minReps, maxReps] = repRanges[profile.goal];
-  const count = { beginner: 2, intermediate: 3, advanced: 4 }[profile.fitnessLevel];
+  const cap = exerciseCaps[profile.sessionMinutes];
+  const count = Math.min({ beginner: 2, intermediate: 3, advanced: 4 }[profile.fitnessLevel], cap);
+  const [minSets] = sessionSets[profile.fitnessLevel];
+  const bulk = profile.goal === "bulk" ? 2 : 0;
+  const sets = Math.min(4, Math.max(3, Math.ceil((minSets + bulk) / count)));
+  const focuses = fallbackFocuses[profile.focus];
   return {
     sessions: Array.from({ length: profile.workoutDaysPerWeek }, (_, index) => {
-      const focus = fallbackFocuses[index % fallbackFocuses.length]!;
+      const focus = focuses[index % focuses.length]!;
       const names = fallbackExercises[profile.equipment][focus].slice(0, count);
       return {
         title: `Day ${index + 1}: ${focus}`,
-        exercises: names.map((name) => ({ name, sets: 3, target: `${minReps}–${maxReps} reps` })),
+        exercises: names.map((name) => ({ name, sets, target: `${minReps}–${maxReps} reps` })),
       };
     }),
   };
@@ -227,13 +256,15 @@ export function createWorkoutRouter(apiKey: string | undefined, now: () => Date)
 
   async function generate(profile: Profile, revision?: { action: Action; plan: Plan }): Promise<Plan> {
     const rules = trainingRules(profile, revision?.action);
-    if (revision?.action === "increase_volume") rules.sessionSets = increaseTargets(revision.plan);
+    if (revision?.action === "increase_volume") rules.sessionSets = increaseTargets(revision.plan, maxSessionSets(profile));
     const messages = [
       {
         role: "system",
         content: "Create a general fitness plan using exactly the requested number of workout days. " +
           "Use only the selected equipment, match the fitness level, and schedule training in order with recovery in mind. " +
           "Use 1–5 exercises per session and 1–4 sets per exercise, with short rep or time targets. " +
+          "Fit the whole session into the requested session length and use at most maxExercisesPerSession exercises per session. " +
+          "When profile.focus is not balanced, bias sessions toward that area, but with 2 or more workout days keep at least one full-body or opposite-area session per week. " +
           "Follow the supplied rules: keep every rep target inside repRange and, when setsPerSession is given, " +
           "keep each session's total sets inside it. " +
           "When sessionSets is given, session N must have exactly sessionSets[N-1] total sets; change only the sets needed to get there. " +
@@ -301,7 +332,7 @@ export function createWorkoutRouter(apiKey: string | undefined, now: () => Date)
 
   router.post("/plan", async (req, res) => {
     const profile = readProfile(req.body);
-    if (!profile) return res.status(400).json({ error: "VALIDATION_ERROR", message: "Provide a valid goal, fitness level, equipment and 1–7 workout days." });
+    if (!profile) return res.status(400).json({ error: "VALIDATION_ERROR", message: "Provide a valid goal, fitness level, equipment, 1–7 workout days, session length and focus." });
     if (apiKey) {
       try {
         return res.json({ ...await generate(profile), source: "ai" });
@@ -337,7 +368,7 @@ export function createWorkoutRouter(apiKey: string | undefined, now: () => Date)
       const volumeFeedback = action === "reduce_volume" ? "too_hard" : "too_easy";
       const canChangeVolume = checkIns.filter((entry) => entry.result === volumeFeedback).length >= 2 &&
         (action !== "reduce_volume" || totalSets(plan) > days) &&
-        (action !== "increase_volume" || plan.sessions.some((session) => sessionSetsOf(session) < 20));
+        (action !== "increase_volume" || plan.sessions.some((session) => sessionSetsOf(session) < maxSessionSets(profile)));
 
       if (action === "keep_plan" ||
           (action === "adjust_schedule" && (days < 1 || days === currentDays)) ||

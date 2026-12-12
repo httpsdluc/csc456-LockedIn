@@ -5,13 +5,16 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { errorMessage, getApiUrl } from "@/lib/api";
 import { useSavedProfile } from "@/lib/profile";
 import {
-  CHECK_IN_RESULTS, EQUIPMENT, TRAINING_WEEK_MS, generateWorkout, reviewWorkout, trainingWeek,
-  type CheckIn, type Equipment, type WorkoutPlan, type WorkoutReview,
+  CHECK_IN_RESULTS, EQUIPMENT, FOCUS_OPTIONS, SESSION_LENGTHS, TRAINING_WEEK_MS, generateWorkout,
+  reviewWorkout, trainingWeek,
+  type CheckIn, type Equipment, type Focus, type SessionMinutes, type WorkoutPlan, type WorkoutReview,
 } from "@/lib/workouts";
 
 type SavedWorkout = {
   plan: WorkoutPlan;
   equipment: Equipment;
+  sessionMinutes: SessionMinutes;
+  focus: Focus;
   startedWeek: string;
   checkIns: CheckIn[];
 };
@@ -48,8 +51,14 @@ function readWorkout(): string | null {
 function parseWorkout(raw: string | null): SavedWorkout | null {
   try {
     const saved = raw ? JSON.parse(raw) as SavedWorkout : null;
-    return saved && Array.isArray(saved.plan?.sessions) && Array.isArray(saved.checkIns) &&
-      Object.hasOwn(EQUIPMENT, saved.equipment) && typeof saved.startedWeek === "string" ? saved : null;
+    if (!(saved && Array.isArray(saved.plan?.sessions) && Array.isArray(saved.checkIns) &&
+      Object.hasOwn(EQUIPMENT, saved.equipment) && typeof saved.startedWeek === "string")) return null;
+    // Data saved before session length and focus existed falls back to the defaults.
+    return {
+      ...saved,
+      sessionMinutes: Object.hasOwn(SESSION_LENGTHS, saved.sessionMinutes) ? saved.sessionMinutes : 45,
+      focus: Object.hasOwn(FOCUS_OPTIONS, saved.focus) ? saved.focus : "balanced",
+    };
   } catch {
     return null;
   }
@@ -107,6 +116,8 @@ export default function WorkoutPlanner() {
   const raw = useSyncExternalStore(subscribe, readWorkout, () => null);
   const saved = useMemo(() => parseWorkout(raw), [raw]);
   const [selectedEquipment, setEquipment] = useState<Equipment | null>(null);
+  const [selectedSessionMinutes, setSessionMinutes] = useState<SessionMinutes | null>(null);
+  const [selectedFocus, setFocus] = useState<Focus | null>(null);
   const [selectedWeek, setWeek] = useState<string | null>(null);
   const [working, setWorking] = useState<"generate" | "review" | null>(null);
   const [proposal, setProposal] = useState<{ review: Proposal; source: string | null } | null>(null);
@@ -115,6 +126,8 @@ export default function WorkoutPlanner() {
   const [status, setStatus] = useState("");
   const baseUrl = getApiUrl();
   const equipment = selectedEquipment ?? saved?.equipment ?? "bodyweight";
+  const sessionMinutes = selectedSessionMinutes ?? saved?.sessionMinutes ?? 45;
+  const focus = selectedFocus ?? saved?.focus ?? "balanced";
   const currentWeek = saved ? trainingWeek(new Date()) : "";
   const weeks = saved ? Array.from({ length: 4 }, (_, index) =>
     new Date(Date.parse(currentWeek) - index * TRAINING_WEEK_MS).toISOString().slice(0, 10)
@@ -150,10 +163,14 @@ export default function WorkoutPlanner() {
       fitnessLevel: profile.fitnessLevel,
       workoutDaysPerWeek: profile.workoutDaysPerWeek,
       equipment,
+      sessionMinutes,
+      focus,
     };
     try {
       if (action === "review" && saved) {
-        const review = await reviewWorkout(baseUrl, { ...inputs, equipment: saved.equipment }, saved.plan, recent);
+        const review = await reviewWorkout(baseUrl, {
+          ...inputs, equipment: saved.equipment, sessionMinutes: saved.sessionMinutes, focus: saved.focus,
+        }, saved.plan, recent);
         if (review.action === "keep_plan") {
           setStatus("Keep your current plan. There is no recommended change based on your recent check-ins.");
         } else {
@@ -168,7 +185,7 @@ export default function WorkoutPlanner() {
         const message = plan.source === "fallback"
           ? "Workout plan saved. The AI is unavailable right now, so this is a standard plan built from your profile."
           : "Workout plan saved.";
-        if (save({ plan, equipment, startedWeek: trainingWeek(new Date()), checkIns: [] }, message)) {
+        if (save({ plan, equipment, sessionMinutes, focus, startedWeek: trainingWeek(new Date()), checkIns: [] }, message)) {
           setReplacing(false);
         }
       }
@@ -209,6 +226,20 @@ export default function WorkoutPlanner() {
               <select className={select} value={equipment} disabled={Boolean(working)}
                 onChange={(event) => setEquipment(event.target.value as Equipment)}>
                 {Object.entries(EQUIPMENT).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <label className="grid gap-1 text-sm">
+              Session length
+              <select className={select} value={sessionMinutes} disabled={Boolean(working)}
+                onChange={(event) => setSessionMinutes(Number(event.target.value) as SessionMinutes)}>
+                {Object.entries(SESSION_LENGTHS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <label className="grid gap-1 text-sm">
+              Focus
+              <select className={select} value={focus} disabled={Boolean(working)}
+                onChange={(event) => setFocus(event.target.value as Focus)}>
+                {Object.entries(FOCUS_OPTIONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
             <button className={button} data-testid="generate-workout" onClick={() => void run("generate")}

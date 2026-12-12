@@ -18,6 +18,8 @@ type PlanBody = {
   fitnessLevel: string;
   workoutDaysPerWeek: number;
   equipment: string;
+  sessionMinutes: number;
+  focus: string;
 };
 
 type Plan = {
@@ -87,6 +89,8 @@ test.describe("workout planner", () => {
 
     await openWorkouts(page);
     await page.getByLabel("Available equipment").selectOption("dumbbells");
+    await page.getByLabel("Session length").selectOption("30");
+    await page.getByLabel("Focus").selectOption("upper_body");
     await page.getByTestId("generate-workout").click();
 
     await expect(page.getByTestId("workout-sessions")).toBeVisible();
@@ -100,6 +104,8 @@ test.describe("workout planner", () => {
       fitnessLevel: "intermediate",
       workoutDaysPerWeek: 4,
       equipment: "dumbbells",
+      sessionMinutes: 30,
+      focus: "upper_body",
     });
 
     await page.reload();
