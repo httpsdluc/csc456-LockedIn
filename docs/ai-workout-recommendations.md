@@ -117,10 +117,26 @@ responses.
 
 ## Known limitations and next steps
 
-- The goal is passed to the model as part of the profile. There is no fixed
-  rule yet that maps cut, maintain or bulk to rep ranges or volume.
+- Fixed goal and level rules came in #61: rep ranges by goal (cut 10–20,
+  maintain 8–15, bulk 6–12) and sets per session by fitness level (bulk adds 2).
+  The API rejects AI plans that break them.
 - Plans and check-ins are lost if the browser storage is cleared. Once the
   profile endpoints and Postgres storage land (PR #50, PR #53), they can move
   to the database.
-- The flow has been tested with mocked provider responses. A live check needs
-  a configured OpenRouter key.
+- The flow was checked live on Dec 12 with a real OpenRouter key. Plans took
+  about 1–3 s and all followed the rules. That run found "too easy" reviews
+  failing about 60% of the time, which #64 fixed.
+- Weekly reviews still need the AI. Without a key, `/workouts/plan` returns a
+  rule-based plan (#62), but `/workouts/review` returns 503.
+
+## Follow-up work
+
+| PR | Change |
+|---|---|
+| #61 | Goal and fitness level rules for every generated plan |
+| #62 | Rule-based plan when the AI is unavailable (`source: "fallback"`) |
+| #64 | Exact per-session set targets for volume increases, plus one retry on an invalid plan |
+| #65 | `npm run quality:workouts`, a script that measures plan quality ([docs](ai-quality-metrics.md)) |
+| #66 | `OPENROUTER_API_KEY` in `render.yaml` for production |
+| #67 | Playwright end-to-end tests for the Workouts page |
+| #68 | Session length and focus preferences |
