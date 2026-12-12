@@ -62,8 +62,8 @@ The markdown table is a snapshot, not a threshold: read it per branch by running
 ## Secrets
 
 `OPENROUTER_API_KEY` belongs in the environment of the process that starts the
-API, or in an untracked `.env`. Never commit a key, and never put one on the
-command line of a script you might paste into an issue.
+API; the API does not read `.env` files. Never commit a key, and never paste one
+into an issue, a PR, or a report from this script.
 
 ## First measurement (Dec 12)
 
