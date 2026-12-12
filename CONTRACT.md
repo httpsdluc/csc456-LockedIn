@@ -116,7 +116,7 @@ fitness level sets each session's total sets: 4–10 for `beginner`, 6–14 for
 changes volume keeps the rep range but may move outside the set range.
 
 ```json
-{"sessions":[{"title":"Full body","exercises":[{"name":"Bodyweight squat","sets":2,"target":"8–12 reps"}]}]}
+{"sessions":[{"title":"Full body","exercises":[{"name":"Bodyweight squat","sets":3,"target":"10–12 reps"},{"name":"Plank","sets":3,"target":"30 seconds"}]}]}
 ```
 
 ### POST /workouts/review
