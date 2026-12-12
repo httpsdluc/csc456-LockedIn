@@ -10,6 +10,10 @@ their existing routes and behavior.
 - `POST /workouts/plan` uses DeepSeek V4.1 Flash 1017 through OpenRouter’s
   Mistral endpoint. The Express API validates the returned plan before
   displaying it.
+- The goal sets the rep range (cut 10–20, maintain 8–15, bulk 6–12) and the
+  fitness level sets the total sets per session, with extra volume for a
+  bulk. The API sends these rules to the model and rejects any plan that
+  breaks them.
 - The Workouts page saves the active plan and weekly session check-ins in
   browser storage. Users can record completion, difficulty, skips, or
   scheduling conflicts.
