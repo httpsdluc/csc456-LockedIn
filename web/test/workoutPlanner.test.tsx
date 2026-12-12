@@ -61,10 +61,10 @@ it("uses the saved profile, remembers check-ins, and applies a revised plan only
   expect(screen.getByText("Updated workout plan saved.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Review my week" })).toBeDisabled();
 
-  fetch.mockResolvedValueOnce(Response.json(plan));
+  fetch.mockResolvedValueOnce(Response.json({ ...plan, source: "fallback" }));
   fireEvent.click(screen.getByRole("button", { name: "Start a new plan" }));
   fireEvent.click(screen.getByTestId("generate-workout"));
-  await screen.findByText("Workout plan saved.");
+  await screen.findByText(/this is a standard plan built from your profile/);
   expect(within(active).getByText(/Workout 4/)).toBeInTheDocument();
   expect(screen.queryByTestId("generate-workout")).not.toBeInTheDocument();
 });

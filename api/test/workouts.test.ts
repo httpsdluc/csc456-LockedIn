@@ -37,7 +37,7 @@ describe("workout plans", () => {
     const fetch = stubFetch().mockResolvedValueOnce(completion(plan));
     const res = await request(app()).post("/workouts/plan").send(profile);
     expect(res.status).toBe(200);
-    expect(res.body).toEqual(plan);
+    expect(res.body).toEqual({ ...plan, source: "ai" });
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
     expect(init?.headers).toMatchObject({ Authorization: "Bearer test-key" });
@@ -65,9 +65,11 @@ describe("workout plans", () => {
     ["too many sets for the level", makePlan(4, 3, exercise.target, 4)],
     ["reps outside the goal range", makePlan(4, 3, "3–5 reps")],
     ["a rep range that ends outside the goal range", makePlan(4, 3, "12–20 reps")],
-  ])("rejects a plan with %s", async (_, output) => {
+  ])("falls back when the model plan has %s", async (_, output) => {
     stubFetch().mockResolvedValueOnce(completion(output));
-    expect((await request(app()).post("/workouts/plan").send(profile)).status).toBe(502);
+    const res = await request(app()).post("/workouts/plan").send(profile);
+    expect(res.status).toBe(200);
+    expect(res.body.source).toBe("fallback");
   });
 
   it.each([{}, { ...profile, workoutDaysPerWeek: 0 }, { ...profile, equipment: "pool" },
@@ -75,10 +77,44 @@ describe("workout plans", () => {
     expect((await request(app()).post("/workouts/plan").send(body ?? "null")).status).toBe(400);
   });
 
-  it("reports unconfigured AI on both routes", async () => {
+  it("returns a fallback plan when AI is unconfigured", async () => {
     const { app: unconfigured } = buildApp();
-    expect((await request(unconfigured).post("/workouts/plan").send(profile)).status).toBe(503);
+    const res = await request(unconfigured).post("/workouts/plan").send(profile);
+    expect(res.status).toBe(200);
+    expect(res.body.source).toBe("fallback");
+    expect(res.body.sessions).toHaveLength(profile.workoutDaysPerWeek);
     expect((await request(unconfigured).post("/workouts/review").send(review)).status).toBe(503);
+  });
+
+  const goals = ["cut", "maintain", "bulk"] as const;
+  const levels = ["beginner", "intermediate", "advanced"] as const;
+  const equipment = ["bodyweight", "dumbbells", "gym"] as const;
+  const repLimits = { cut: [10, 20], maintain: [8, 15], bulk: [6, 12] } as const;
+  const setLimits = { beginner: [4, 10], intermediate: [6, 14], advanced: [8, 18] } as const;
+  const combos = goals.flatMap((goal) => levels.flatMap((fitnessLevel) => equipment.flatMap((equip) =>
+    [1, 2, 3, 4, 5, 6, 7].map((workoutDaysPerWeek) => ({ goal, fitnessLevel, equipment: equip, workoutDaysPerWeek })))));
+
+  it.each(combos)("builds a fallback plan that follows the rules %#", async (body) => {
+    const { app: unconfigured } = buildApp();
+    const res = await request(unconfigured).post("/workouts/plan").send(body);
+    expect(res.status).toBe(200);
+    expect(res.body.source).toBe("fallback");
+    expect(res.body.sessions).toHaveLength(body.workoutDaysPerWeek);
+    const bulk = body.goal === "bulk" ? 2 : 0;
+    const [minSets, maxSets] = setLimits[body.fitnessLevel];
+    const [minReps, maxReps] = repLimits[body.goal];
+    for (const session of res.body.sessions as { exercises: { sets: number; target: string }[] }[]) {
+      expect(session.exercises.length).toBeGreaterThanOrEqual(1);
+      expect(session.exercises.length).toBeLessThanOrEqual(5);
+      const total = session.exercises.reduce((sum, exercise) => sum + exercise.sets, 0);
+      expect(total).toBeGreaterThanOrEqual(minSets + bulk);
+      expect(total).toBeLessThanOrEqual(Math.min(maxSets + bulk, 20));
+      for (const exercise of session.exercises) {
+        expect(exercise.sets).toBeGreaterThanOrEqual(1);
+        expect(exercise.sets).toBeLessThanOrEqual(4);
+        expect(exercise.target).toBe(`${minReps}–${maxReps} reps`);
+      }
+    }
   });
 
   it.each([
@@ -92,15 +128,19 @@ describe("workout plans", () => {
     { sessions: [{ title: "Strength", exercises: [{ ...exercise, name: "" }] }, ...plan.sessions.slice(1)] },
     makePlan(4, 12),
     { sessions: [{ title: "Strength", exercises: [{ ...exercise, target: "" }] }, ...plan.sessions.slice(1)] },
-  ])("rejects malformed model output %#", async (output) => {
+  ])("falls back on malformed model output %#", async (output) => {
     stubFetch().mockResolvedValueOnce(completion(output));
-    expect((await request(app()).post("/workouts/plan").send(profile)).status).toBe(502);
+    const res = await request(app()).post("/workouts/plan").send(profile);
+    expect(res.status).toBe(200);
+    expect(res.body.source).toBe("fallback");
   });
 
   it.each([Response.json({}), new Response(null, { status: 429 })])(
-    "handles upstream errors %#", async (response) => {
+    "falls back on upstream errors %#", async (response) => {
       stubFetch().mockResolvedValueOnce(response);
-      expect((await request(app()).post("/workouts/plan").send(profile)).status).toBe(502);
+      const res = await request(app()).post("/workouts/plan").send(profile);
+      expect(res.status).toBe(200);
+      expect(res.body.source).toBe("fallback");
     },
   );
 });

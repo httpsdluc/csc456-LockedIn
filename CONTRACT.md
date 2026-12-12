@@ -169,7 +169,10 @@ from 1 to 7), and optional `equipment` (`bodyweight`, `dumbbells`, or
 `gym`, default `bodyweight`). A saved profile with zero workout days does
 not generate a plan.
 
-Returns 200 with a plan. `sessions` has exactly one entry per requested
+Returns 200 with `sessions` and `source`. `source` is `ai` when the model
+plan passed validation, or `fallback` when AI is not configured, the provider
+fails, or its plan is invalid; the fallback is a deterministic plan built from
+the profile's goal, level, equipment and days. `sessions` has exactly one entry per requested
 workout day, in training order. Each session has a title and one to five
 exercises. Each exercise has a name, 1 to 4 sets, and a short target such
 as "8–12 reps" or "30 seconds".
@@ -178,11 +181,12 @@ The goal sets the allowed rep range: 10–20 reps for `cut`, 8–15 for
 `maintain`, and 6–12 for `bulk`. Time targets are allowed for any goal. The
 fitness level sets each session's total sets: 4–10 for `beginner`, 6–14 for
 `intermediate`, and 8–18 for `advanced`, with 2 more at both ends for `bulk`
-(at most 20). A plan outside these limits is rejected with 502. A review that
-changes volume keeps the rep range but may move outside the set range.
+(at most 20). A model plan outside these limits is replaced by the fallback
+plan. A review that changes volume keeps the rep range but may move outside the
+set range.
 
 ```json
-{"sessions":[{"title":"Full body","exercises":[{"name":"Bodyweight squat","sets":3,"target":"10–12 reps"},{"name":"Plank","sets":3,"target":"30 seconds"}]}]}
+{"sessions":[{"title":"Full body","exercises":[{"name":"Bodyweight squat","sets":3,"target":"10–12 reps"},{"name":"Plank","sets":3,"target":"30 seconds"}]}],"source":"ai"}
 ```
 
 ### POST /workouts/review
@@ -201,6 +205,7 @@ training days. Repeated schedule conflicts on the same session can remove
 one day, down to a minimum of one. A lower-confidence recommendation
 keeps the current plan.
 
-Both endpoints return a 400 for invalid input, 503 when workout AI is
-unconfigured, and 502 when an upstream request or response fails. Errors use
-the API's standard `{error, message}` shape.
+Both endpoints return a 400 for invalid input. `POST /workouts/review` also
+returns 503 when workout AI is unconfigured and 502 when an upstream request or
+response fails; `POST /workouts/plan` returns the fallback plan in those cases.
+Errors use the API's standard `{error, message}` shape.

@@ -165,7 +165,10 @@ export default function WorkoutPlanner() {
           setError("Your workout data changed in another tab. Review it and try again.");
           return;
         }
-        if (save({ plan, equipment, startedWeek: trainingWeek(new Date()), checkIns: [] }, "Workout plan saved.")) {
+        const message = plan.source === "fallback"
+          ? "Workout plan saved. The AI is unavailable right now, so this is a standard plan built from your profile."
+          : "Workout plan saved.";
+        if (save({ plan, equipment, startedWeek: trainingWeek(new Date()), checkIns: [] }, message)) {
           setReplacing(false);
         }
       }
