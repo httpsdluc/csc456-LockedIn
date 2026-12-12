@@ -176,13 +176,18 @@ function totalSets(plan: Plan): number {
   return plan.sessions.reduce((sum, session) => sum + sessionSetsOf(session), 0);
 }
 
-// Exact increase targets: +1 set to up to two of the lowest-set sessions, capped at 20 per session.
-function increaseTargets(plan: Plan): number[] {
+// Most sets a session can hold: 4 sets for each allowed exercise, and never more than 20.
+function maxSessionSets(profile: Profile): number {
+  return Math.min(20, exerciseCaps[profile.sessionMinutes] * 4);
+}
+
+// Exact increase targets: +1 set to up to two of the lowest-set sessions, capped at maxSessionSets.
+function increaseTargets(plan: Plan, cap: number): number[] {
   const totals = plan.sessions.map(sessionSetsOf);
   const targets = [...totals];
   // The sort is stable, so ties keep the earlier session first.
   totals.map((total, index) => [total, index] as const)
-    .filter(([total]) => total < 20)
+    .filter(([total]) => total < cap)
     .sort((a, b) => a[0] - b[0])
     .slice(0, 2)
     .forEach(([, index]) => { targets[index]! += 1; });
@@ -251,7 +256,7 @@ export function createWorkoutRouter(apiKey: string | undefined, now: () => Date)
 
   async function generate(profile: Profile, revision?: { action: Action; plan: Plan }): Promise<Plan> {
     const rules = trainingRules(profile, revision?.action);
-    if (revision?.action === "increase_volume") rules.sessionSets = increaseTargets(revision.plan);
+    if (revision?.action === "increase_volume") rules.sessionSets = increaseTargets(revision.plan, maxSessionSets(profile));
     const messages = [
       {
         role: "system",
@@ -363,7 +368,7 @@ export function createWorkoutRouter(apiKey: string | undefined, now: () => Date)
       const volumeFeedback = action === "reduce_volume" ? "too_hard" : "too_easy";
       const canChangeVolume = checkIns.filter((entry) => entry.result === volumeFeedback).length >= 2 &&
         (action !== "reduce_volume" || totalSets(plan) > days) &&
-        (action !== "increase_volume" || plan.sessions.some((session) => sessionSetsOf(session) < 20));
+        (action !== "increase_volume" || plan.sessions.some((session) => sessionSetsOf(session) < maxSessionSets(profile)));
 
       if (action === "keep_plan" ||
           (action === "adjust_schedule" && (days < 1 || days === currentDays)) ||

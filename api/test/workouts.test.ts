@@ -296,6 +296,20 @@ describe("workout review", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the plan when 20-minute sessions already hold 3 exercises of 4 sets", async () => {
+    const full = {
+      sessions: Array.from({ length: 4 }, (_, i) => ({
+        title: `Short ${i + 1}`,
+        exercises: Array.from({ length: 3 }, () => ({ ...exercise, sets: 4 })),
+      })),
+    };
+    const fetch = stubFetch().mockResolvedValueOnce(decision("increase_volume"));
+    const res = await request(app()).post("/workouts/review")
+      .send({ ...review, sessionMinutes: 20, plan: full, checkIns: tooEasy });
+    expect(res.body).toEqual({ action: "keep_plan", plan: null });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     { checkIns: null },
     { checkIns: [] },
