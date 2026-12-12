@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import Link from "next/link";
+import { getApiUrl } from "@/lib/api";
 import {
   DEFAULT_PROFILE,
   FITNESS_LEVELS,
@@ -9,6 +10,9 @@ import {
   GOAL_LABELS,
   MAX_CALORIE_GOAL,
   MIN_CALORIE_GOAL,
+  ProfileError,
+  fetchProfile,
+  putProfile,
   saveProfile,
   useSavedProfile,
   validateProfileForm,
@@ -21,7 +25,24 @@ const inputClass =
 
 const labelClass = "text-sm font-medium text-[#B9B6DA]";
 
+const errorClass = "rounded-xl bg-[#3D1A26] px-4 py-3 text-sm text-[#FF9DB0]";
+
+const buttonClass =
+  "w-full rounded-xl bg-[#8B7CFF] px-5 py-3 font-semibold text-[#13122B] hover:bg-[#A397FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B7CFF] disabled:opacity-60 sm:w-auto";
+
+const STORAGE_ERROR =
+  "Could not save your profile. Check that this browser allows site data, then try again.";
+const SAVE_ERROR = "Could not save your profile. Check your connection, then try again.";
+const LOAD_ERROR = "Could not load your profile. Check your connection, then try again.";
+
+const LOCAL_NOTE = "Saved in this browser until accounts are added.";
+const LIVE_NOTE = "Saved on the LockedIn server.";
+
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+// Shows the server's message when there is one, otherwise a friendly fallback.
+const describe = (err: unknown, fallback: string) =>
+  err instanceof ProfileError ? err.message : fallback;
 
 const toFormValues = (profile: Profile): ProfileFormValues => ({
   goal: profile.goal,
@@ -30,24 +51,114 @@ const toFormValues = (profile: Profile): ProfileFormValues => ({
   workoutDaysPerWeek: String(profile.workoutDaysPerWeek),
 });
 
+// Saving in the browser finishes right away; saving to the API returns a promise.
+type SaveHandler = (profile: Profile) => void | Promise<unknown>;
+
+// Live mode uses the API; demo mode (no API URL) keeps the profile in this browser.
+export default function ProfileForm() {
+  const apiUrl = getApiUrl();
+  return apiUrl ? <LiveProfileForm apiUrl={apiUrl} /> : <LocalProfileForm />;
+}
+
 // Loads the saved profile, then hands it to the fields as their starting values.
 // The key starts the fields over once the saved profile has been read.
-export default function ProfileForm() {
+function LocalProfileForm() {
   const saved = useSavedProfile();
   return (
     <ProfileFields
       key={saved ? JSON.stringify(saved) : "new"}
       initial={saved ?? DEFAULT_PROFILE}
       isNew={!saved}
+      note={LOCAL_NOTE}
+      onSave={(profile) => {
+        if (!saveProfile(profile)) throw new ProfileError(STORAGE_ERROR);
+      }}
     />
   );
 }
 
-function ProfileFields({ initial, isNew }: { initial: Profile; isNew: boolean }) {
+type LoadState =
+  | { status: "loading" }
+  | { status: "failed"; message: string }
+  | { status: "ready"; profile: Profile | null };
+
+function LiveProfileForm({ apiUrl }: { apiUrl: string }) {
+  const [state, setState] = useState<LoadState>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    fetchProfile(apiUrl).then(
+      (profile) => {
+        if (!active) return;
+        // Keep a copy in this browser so the dashboard and workouts use the same profile.
+        if (profile) saveProfile(profile);
+        setState({ status: "ready", profile });
+      },
+      (err: unknown) => {
+        if (active) setState({ status: "failed", message: describe(err, LOAD_ERROR) });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [apiUrl, attempt]);
+
+  function retry() {
+    setState({ status: "loading" });
+    setAttempt((count) => count + 1);
+  }
+
+  if (state.status === "loading") {
+    return (
+      <p role="status" data-testid="profile-loading" className="text-sm text-[#A9A7C9]">
+        Loading your profile… The server can take a few seconds to wake up.
+      </p>
+    );
+  }
+
+  if (state.status === "failed") {
+    return (
+      <div className="space-y-4">
+        <p role="alert" data-testid="profile-load-error" className={errorClass}>
+          {state.message}
+        </p>
+        <button type="button" data-testid="profile-retry" onClick={retry} className={buttonClass}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <ProfileFields
+      initial={state.profile ?? DEFAULT_PROFILE}
+      isNew={!state.profile}
+      note={LIVE_NOTE}
+      onSave={async (profile) => {
+        const saved = await putProfile(apiUrl, profile);
+        saveProfile(saved);
+      }}
+    />
+  );
+}
+
+function ProfileFields({
+  initial,
+  isNew,
+  note,
+  onSave,
+}: {
+  initial: Profile;
+  isNew: boolean;
+  note: string;
+  onSave: SaveHandler;
+}) {
   const [values, setValues] = useState<ProfileFormValues>(() => toFormValues(initial));
   const [error, setError] = useState<string | null>(null);
   const [savedGoal, setSavedGoal] = useState<number | null>(null);
   const [neverSaved, setNeverSaved] = useState(isNew);
+  const [saving, setSaving] = useState(false);
 
   const update =
     (field: keyof ProfileFormValues) =>
@@ -55,6 +166,16 @@ function ProfileFields({ initial, isNew }: { initial: Profile; isNew: boolean })
       setSavedGoal(null);
       setValues((current) => ({ ...current, [field]: event.target.value }));
     };
+
+  function finish(profile: Profile) {
+    setError(null);
+    setNeverSaved(false);
+    setSavedGoal(profile.dailyCalorieGoal);
+  }
+
+  function fail(err: unknown) {
+    setError(describe(err, SAVE_ERROR));
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -65,14 +186,23 @@ function ProfileFields({ initial, isNew }: { initial: Profile; isNew: boolean })
       return;
     }
 
-    if (!saveProfile(result)) {
-      setError("Could not save your profile. Check that this browser allows site data, then try again.");
+    let pending: void | Promise<unknown>;
+    try {
+      pending = onSave(result);
+    } catch (err) {
+      fail(err);
+      return;
+    }
+
+    if (!pending) {
+      finish(result);
       return;
     }
 
     setError(null);
-    setNeverSaved(false);
-    setSavedGoal(result.dailyCalorieGoal);
+    setSavedGoal(null);
+    setSaving(true);
+    void pending.then(() => finish(result), fail).finally(() => setSaving(false));
   }
 
   return (
@@ -83,7 +213,7 @@ function ProfileFields({ initial, isNew }: { initial: Profile; isNew: boolean })
       data-testid="profile-form"
       className="space-y-4"
     >
-      {neverSaved  && (
+      {neverSaved && (
         <p data-testid="profile-new" className="text-sm text-[#A9A7C9]">
           You haven&apos;t saved a profile yet, so these are the starting values.
         </p>
@@ -170,16 +300,11 @@ function ProfileFields({ initial, isNew }: { initial: Profile; isNew: boolean })
       </div>
 
       <p className="text-xs text-[#A9A7C9]">
-        Saved in this browser until accounts are added. LockedIn gives general
-        fitness guidance, not medical advice.
+        {note} LockedIn gives general fitness guidance, not medical advice.
       </p>
 
       {error && (
-        <p
-          role="alert"
-          data-testid="profile-error"
-          className="rounded-xl bg-[#3D1A26] px-4 py-3 text-sm text-[#FF9DB0]"
-        >
+        <p role="alert" data-testid="profile-error" className={errorClass}>
           {error}
         </p>
       )}
@@ -197,12 +322,8 @@ function ProfileFields({ initial, isNew }: { initial: Profile; isNew: boolean })
         </p>
       )}
 
-      <button
-        type="submit"
-        data-testid="profile-submit"
-        className="w-full rounded-xl bg-[#8B7CFF] px-5 py-3 font-semibold text-[#13122B] hover:bg-[#A397FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B7CFF] sm:w-auto"
-      >
-        Save profile
+      <button type="submit" data-testid="profile-submit" disabled={saving} className={buttonClass}>
+        {saving ? "Saving…" : "Save profile"}
       </button>
     </form>
   );
