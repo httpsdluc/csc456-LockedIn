@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "tsc --noEmit && vitest run --coverage",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "quality:workouts": "tsx scripts/workout-quality.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",
