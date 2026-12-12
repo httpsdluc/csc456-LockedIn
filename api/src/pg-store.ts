@@ -49,23 +49,25 @@ function toMeal(row: MealRow): Meal {
   };
 }
 
+/** Builds a pool from a connection string, e.g. DATABASE_URL. The meal and profile stores share it. */
+export function createPool(connectionString: string): pg.Pool {
+  // Hosted Postgres (Render, Neon) requires TLS; local and CI databases don't.
+  const local = /@(localhost|127\.0\.0\.1)[:/]/.test(connectionString);
+  return new pg.Pool({
+    connectionString,
+    ssl: local ? undefined : { rejectUnauthorized: false },
+    max: 5,
+    // Fail fast so /health reports 503 instead of hanging when the database is down.
+    connectionTimeoutMillis: 5_000,
+  });
+}
+
 /** Postgres-backed store. Same behavior as MemoryMealStore, but data survives restarts. */
 export class PgMealStore implements MealStore {
   constructor(private readonly pool: pg.Pool) {}
 
-  /** Builds a pool from a connection string, e.g. DATABASE_URL. */
   static fromUrl(connectionString: string): PgMealStore {
-    // Hosted Postgres (Render, Neon) requires TLS; local and CI databases don't.
-    const local = /@(localhost|127\.0\.0\.1)[:/]/.test(connectionString);
-    return new PgMealStore(
-      new pg.Pool({
-        connectionString,
-        ssl: local ? undefined : { rejectUnauthorized: false },
-        max: 5,
-        // Fail fast so /health reports 503 instead of hanging when the database is down.
-        connectionTimeoutMillis: 5_000,
-      }),
-    );
+    return new PgMealStore(createPool(connectionString));
   }
 
   /** Creates the table and index. Returns whether pg_stat_statements is on (metric xiv). */

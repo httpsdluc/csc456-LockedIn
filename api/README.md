@@ -52,7 +52,7 @@ The coverage report prints in the terminal and in the CI log for every PR. An HT
 | `GIT_SHA` | `dev` | Commit being run. `/health` reports the first 7 characters so we can tell which deploy is live. On Render this falls back to `RENDER_GIT_COMMIT`, so it doesn't need setting. |
 | `CORS_ORIGIN` | `*` | The web app's URL once it's deployed. Lock this down before real users. |
 | `SEED_FIXTURES` | `true` | Set to `false` to start with no meals. With Postgres, the sample meals are only added when the table is empty. |
-| `DATABASE_URL` | unset | Postgres connection string. When set, meals are stored in Postgres (table from CONTRACT.md, created on startup). When unset, they live in memory. |
+| `DATABASE_URL` | unset | Postgres connection string. When set, meals and the profile are stored in Postgres (tables from CONTRACT.md, created on startup). When unset, they live in memory. |
 | `TEST_DATABASE_URL` | unset | Postgres for `npm test`. Each run uses its own schema and drops it after. Without it the Postgres tests are skipped. CI always sets it. |
 
 ## Code layout
@@ -62,7 +62,8 @@ The coverage report prints in the terminal and in the CI log for every PR. An HT
 | `src/app.ts` | Routes. `createApp()` builds the app without starting a server, which is what the tests use. |
 | `src/server.ts` | Reads env vars and starts listening. Nothing else. |
 | `src/store.ts` | `MealStore` interface plus the in-memory version. |
-| `src/pg-store.ts` | Postgres version of `MealStore`, used when `DATABASE_URL` is set. |
+| `src/pg-store.ts` | Postgres version of `MealStore`, used when `DATABASE_URL` is set. Also builds the connection pool both stores share. |
+| `src/pg-profile-store.ts` | Postgres version of `ProfileStore`, used when `DATABASE_URL` is set. |
 | `scripts/slowest-queries.mjs` | `npm run db:slowest`: slowest queries by mean time from `pg_stat_statements` (metric xiv). |
 | `src/validation.ts` | Checks POST bodies and fills in defaults. |
 | `src/dates.ts` | Turns `?date=YYYY-MM-DD` into a UTC day range. |
@@ -80,7 +81,7 @@ One JSON line per request (`requestId`, `method`, `path`, `status`, `durationMs`
 - **Calories above about 2.1 billion** pass validation but don't fit the `INTEGER` column, so Postgres returns a 500. Needs a max in CONTRACT.md first.
 - **Days are UTC.** A meal at 9pm in New York lands on the next day's list. Fix when user profiles add a timezone.
 - **One demo user, no auth.** Same as CONTRACT.md.
-- **The profile lives in memory too.** Until it's saved, `/summary/daily` uses a goal of 2500. The `profiles` table is in CONTRACT.md for the Postgres version.
+- **The profile lives in memory without `DATABASE_URL`.** Until it's saved, `/summary/daily` uses a goal of 2500.
 
 ## Deploy
 
