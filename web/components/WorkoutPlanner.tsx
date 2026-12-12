@@ -67,7 +67,7 @@ function Sessions({ plan, checkIns, onCheckIn, disabled }: {
   disabled?: boolean;
 }) {
   return (
-    <ol className="grid gap-4 sm:grid-cols-2">
+    <ol className="grid gap-4 sm:grid-cols-2" data-testid="workout-sessions">
       {plan.sessions.map((session, index) => {
         const number = index + 1;
         return (
@@ -110,6 +110,7 @@ export default function WorkoutPlanner() {
   const [selectedWeek, setWeek] = useState<string | null>(null);
   const [working, setWorking] = useState<"generate" | "review" | null>(null);
   const [proposal, setProposal] = useState<{ review: Proposal; source: string | null } | null>(null);
+  const [replacing, setReplacing] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const baseUrl = getApiUrl();
@@ -164,7 +165,9 @@ export default function WorkoutPlanner() {
           setError("Your workout data changed in another tab. Review it and try again.");
           return;
         }
-        save({ plan, equipment, startedWeek: trainingWeek(new Date()), checkIns: [] }, "Workout plan saved.");
+        if (save({ plan, equipment, startedWeek: trainingWeek(new Date()), checkIns: [] }, "Workout plan saved.")) {
+          setReplacing(false);
+        }
       }
     } catch (err) {
       setError(errorMessage(err, "Could not load a workout recommendation."));
@@ -196,7 +199,7 @@ export default function WorkoutPlanner() {
           <p className="my-3 text-sm">Set at least one workout day in your <Link className="underline" href="/profile">profile</Link> to generate a plan.</p>
         )}
         {!baseUrl && <p className="my-3 text-sm">Connect the LockedIn API to generate or review plans.</p>}
-        {!saved && (
+        {(!saved || replacing) && (
           <div className="mt-4 flex flex-wrap items-end gap-3">
             <label className="grid gap-1 text-sm">
               Available equipment
@@ -205,12 +208,20 @@ export default function WorkoutPlanner() {
                 {Object.entries(EQUIPMENT).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
-            <button className={button} onClick={() => void run("generate")} disabled={!canGenerate}>
+            <button className={button} data-testid="generate-workout" onClick={() => void run("generate")}
+              disabled={!canGenerate}>
               {working === "generate" ? "Generating…" : "Generate workout plan"}
             </button>
+            {replacing && (
+              <button className={select} onClick={() => setReplacing(false)} disabled={Boolean(working)}>Cancel</button>
+            )}
+            <p className="w-full text-xs text-[#D0CDEC]">
+              {replacing ? "The new plan replaces your current plan and its check-ins. " : ""}
+              This can take up to 30 seconds.
+            </p>
           </div>
         )}
-        {error && <p className="mt-4 text-sm text-[#FFB3B3]" role="alert">{error}</p>}
+        {error && <p className="mt-4 text-sm text-[#FFB3B3]" role="alert" data-testid="workout-error">{error}</p>}
         {status && <p className="mt-4 text-sm" role="status">{status}</p>}
       </section>
 
@@ -230,9 +241,12 @@ export default function WorkoutPlanner() {
           <div className="flex flex-wrap items-center gap-3">
             <button className={button} onClick={() => void run("review")}
               disabled={!canGenerate || !recent.length}>
-              {working === "review" ? "Reviewing…" : "Review my week"}
+              {working === "review" ? "Reviewing… this can take up to 30 seconds" : "Review my week"}
             </button>
             <span className="text-sm text-[#D0CDEC]">{recent.length} recent {recent.length === 1 ? "check-in" : "check-ins"}</span>
+            {!replacing && (
+              <button className={select} onClick={() => setReplacing(true)} disabled={Boolean(working)}>Start a new plan</button>
+            )}
           </div>
         </section>
       )}

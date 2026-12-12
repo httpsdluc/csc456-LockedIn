@@ -18,6 +18,13 @@ their existing routes and behavior.
   schedule, or adjust training volume. The API checks the recommendation
   before asking DeepSeek to draft a replacement. Users review and accept the
   proposed plan before it takes effect.
+- If the saved profile now has fewer training days than the plan, the review
+  shrinks the plan to the profile's days without asking Jev.
+- Each provider call times out after 15 seconds. A review can make two calls,
+  so it can take up to about 30 seconds, and the page says so.
+- **Start a new plan** generates a replacement, for example after changing
+  the goal, training days or equipment. It replaces the current plan and its
+  check-ins.
 - Accepting a replacement starts a fresh set of check-ins for its sessions.
   Plans and check-ins are scoped to the current browser.
 
