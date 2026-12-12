@@ -1,0 +1,186 @@
+import { test, expect, type Page, type Route } from "@playwright/test";
+
+// The Workouts page reads the profile saved by /profile (localStorage) and calls
+// POST {API}/workouts/plan and POST {API}/workouts/review. Both requests are
+// mocked here, so no API, key or network is needed.
+const savedProfile = {
+  goal: "bulk",
+  fitnessLevel: "intermediate",
+  dailyCalorieGoal: 2600,
+  workoutDaysPerWeek: 4,
+};
+
+const profileKey = "lockedin.profile";
+const workoutKey = "lockedin.workouts.v1";
+
+type PlanBody = {
+  goal: string;
+  fitnessLevel: string;
+  workoutDaysPerWeek: number;
+  equipment: string;
+};
+
+type Plan = {
+  source: "ai" | "fallback";
+  sessions: { title: string; exercises: { name: string; sets: number; target: string }[] }[];
+};
+
+const aiPlan: Plan = {
+  source: "ai",
+  sessions: [
+    {
+      title: "Lower body strength",
+      exercises: [
+        { name: "Goblet squat", sets: 3, target: "8–12 reps" },
+        { name: "Romanian deadlift", sets: 3, target: "8–12 reps" },
+      ],
+    },
+    {
+      title: "Upper body strength",
+      exercises: [{ name: "Dumbbell bench press", sets: 3, target: "8–12 reps" }],
+    },
+  ],
+};
+
+const increasedPlan: Plan = {
+  source: "ai",
+  sessions: [
+    {
+      title: "Lower body volume",
+      exercises: [{ name: "Goblet squat", sets: 4, target: "8–12 reps" }],
+    },
+    {
+      title: "Upper body volume",
+      exercises: [{ name: "Dumbbell row", sets: 4, target: "8–12 reps" }],
+    },
+  ],
+};
+
+const sessionHeading = (page: Page, title: string) =>
+  page.getByRole("heading", { level: 3, name: title, exact: true });
+
+// Saves the profile the plan is generated from, then opens the page. The script
+// runs on every navigation, so a reload keeps the same profile.
+async function openWorkouts(page: Page, profile = savedProfile) {
+  await page.addInitScript(
+    ([key, value]) => window.localStorage.setItem(key, value),
+    [profileKey, JSON.stringify(profile)] as const
+  );
+  await page.goto("/workouts");
+  await expect(page.getByRole("heading", { level: 2, name: "Weekly workout plan" })).toBeVisible();
+  // The button only enables once React has hydrated and read the saved profile.
+  // Choosing options before that is lost when hydration resets the form.
+  await expect(page.getByTestId("generate-workout")).toBeEnabled();
+}
+
+async function mockPlan(page: Page, plan: Plan, bodies: PlanBody[] = []) {
+  await page.route("**/workouts/plan", async (route: Route) => {
+    bodies.push(route.request().postDataJSON() as PlanBody);
+    await route.fulfill({ json: plan });
+  });
+}
+
+test.describe("workout planner", () => {
+  test("generating a plan sends the chosen profile and equipment, and the plan survives a reload", async ({ page }) => {
+    const bodies: PlanBody[] = [];
+    await mockPlan(page, aiPlan, bodies);
+
+    await openWorkouts(page);
+    await page.getByLabel("Available equipment").selectOption("dumbbells");
+    await page.getByTestId("generate-workout").click();
+
+    await expect(page.getByTestId("workout-sessions")).toBeVisible();
+    await expect(sessionHeading(page, "Workout 1 · Lower body strength")).toBeVisible();
+    await expect(sessionHeading(page, "Workout 2 · Upper body strength")).toBeVisible();
+    await expect(page.getByTestId("workout-sessions")).toContainText("Goblet squat · 3 sets × 8–12 reps");
+
+    await expect.poll(() => bodies.length).toBe(1);
+    expect(bodies[0]).toEqual({
+      goal: "bulk",
+      fitnessLevel: "intermediate",
+      workoutDaysPerWeek: 4,
+      equipment: "dumbbells",
+    });
+
+    await page.reload();
+    await expect(sessionHeading(page, "Workout 1 · Lower body strength")).toBeVisible();
+    await expect(sessionHeading(page, "Workout 2 · Upper body strength")).toBeVisible();
+    const saved = await page.evaluate((key) => window.localStorage.getItem(key), workoutKey);
+    expect(JSON.parse(saved ?? "null")).toMatchObject({ equipment: "dumbbells", plan: aiPlan });
+  });
+
+  test("a fallback plan says it was built from the profile", async ({ page }) => {
+    await mockPlan(page, { ...aiPlan, source: "fallback" });
+
+    await openWorkouts(page);
+    await page.getByTestId("generate-workout").click();
+
+    await expect(page.getByTestId("workout-sessions")).toBeVisible();
+    await expect(page.getByRole("status")).toContainText("standard plan built from your profile");
+    await expect(page.getByTestId("workout-error")).toHaveCount(0);
+  });
+
+  test("a weekly review proposes more volume, and accepting it replaces the plan", async ({ page }) => {
+    const bodies: PlanBody[] = [];
+    const reviews: Record<string, unknown>[] = [];
+    await mockPlan(page, aiPlan, bodies);
+    await page.route("**/workouts/review", async (route: Route) => {
+      reviews.push(route.request().postDataJSON() as Record<string, unknown>);
+      await route.fulfill({ json: { action: "increase_volume", plan: increasedPlan } });
+    });
+
+    await openWorkouts(page);
+    await page.getByLabel("Available equipment").selectOption("dumbbells");
+    await page.getByTestId("generate-workout").click();
+    await expect(sessionHeading(page, "Workout 1 · Lower body strength")).toBeVisible();
+
+    await page.getByLabel("Workout 1 check-in").selectOption("completed");
+    await page.getByLabel("Workout 2 check-in").selectOption("too_easy");
+
+    const current = page.locator('section[aria-labelledby="active-workout"]');
+    const proposed = page.locator('section[aria-labelledby="proposed-workout"]');
+    const reviewButton = page.getByRole("button", { name: "Review my week" });
+    await expect(reviewButton).toBeEnabled();
+    await reviewButton.click();
+
+    // Both the current plan and the proposal render a workout-sessions list.
+    await expect(page.getByTestId("workout-sessions")).toHaveCount(2);
+    await expect(proposed.getByRole("heading", { level: 2 })).toHaveText("Proposed plan · Increase training volume");
+    await expect(sessionHeading(page, "Workout 1 · Lower body volume")).toBeVisible();
+    await expect(current.getByTestId("workout-sessions")).toContainText("Workout 1 · Lower body strength");
+
+    await expect.poll(() => reviews.length).toBe(1);
+    expect(reviews[0]).toMatchObject({
+      goal: "bulk",
+      fitnessLevel: "intermediate",
+      workoutDaysPerWeek: 4,
+      equipment: "dumbbells",
+      plan: aiPlan,
+    });
+    expect(reviews[0].checkIns).toHaveLength(2);
+    expect((reviews[0].checkIns as { session: number; result: string }[]).map((entry) => [entry.session, entry.result]))
+      .toEqual([[1, "completed"], [2, "too_easy"]]);
+
+    await proposed.getByRole("button", { name: "Accept updated plan" }).click();
+
+    await expect(page.getByTestId("workout-sessions")).toHaveCount(1);
+    await expect(sessionHeading(page, "Workout 1 · Lower body volume")).toBeVisible();
+    await expect(sessionHeading(page, "Workout 1 · Lower body strength")).toHaveCount(0);
+    const saved = await page.evaluate((key) => window.localStorage.getItem(key), workoutKey);
+    expect(JSON.parse(saved ?? "null")).toMatchObject({ plan: increasedPlan, checkIns: [] });
+  });
+
+  test("a failed request shows the API error message", async ({ page }) => {
+    await page.route("**/workouts/plan", async (route: Route) => {
+      await route.fulfill({ status: 502, json: { error: "UPSTREAM_ERROR", message: "The AI provider is unavailable." } });
+    });
+
+    await openWorkouts(page);
+    await page.getByTestId("generate-workout").click();
+
+    await expect(page.getByTestId("workout-error")).toHaveText("The AI provider is unavailable.");
+    await expect(page.getByTestId("workout-sessions")).toHaveCount(0);
+    const saved = await page.evaluate((key) => window.localStorage.getItem(key), workoutKey);
+    expect(saved).toBeNull();
+  });
+});
