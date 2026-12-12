@@ -4,7 +4,7 @@ The single source of truth for how `web`, `api`, and `e2e` talk to each other.
 Change this file in its own PR before changing the code on either side.
 
 Sprint 1 covers meal and calorie logging for a single demo user (no login yet).
-User profiles and AI workout plans come in a later sprint.
+Adaptive workout plans are described at the end of this file.
 
 ## Meal shape
 

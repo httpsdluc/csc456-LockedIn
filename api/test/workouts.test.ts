@@ -128,6 +128,7 @@ describe("workout review", () => {
     [decision("adjust_schedule", 0.25), checkIns],
     [decision("adjust_schedule"), checkIns.slice(0, 1)],
     [decision("increase_volume"), checkIns],
+    [decision("reduce_volume"), [{ ...checkIns[0]!, result: "too_hard" }, checkIns[1]!]],
   ])("retains the plan without regenerating when evidence does not support a change %#",
     async (response, history) => {
       const fetch = stubFetch().mockResolvedValueOnce(response);
@@ -162,6 +163,15 @@ describe("workout review", () => {
     const fetch = stubFetch();
     expect((await request(app()).post("/workouts/review").send({ ...review, ...override })).status).toBe(400);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("shrinks the plan to the profile's days without asking Jev", async () => {
+    const revised = makePlan(3);
+    const fetch = stubFetch().mockResolvedValueOnce(completion(revised));
+    const res = await request(app()).post("/workouts/review").send({ ...review, workoutDaysPerWeek: 3 });
+    expect(res.body).toEqual({ action: "adjust_schedule", plan: revised });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]![0]).toBe("https://openrouter.ai/api/v1/chat/completions");
   });
 
   it("rejects an unknown Jev action", async () => {

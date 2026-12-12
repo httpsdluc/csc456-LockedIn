@@ -238,7 +238,7 @@ export function createWorkoutRouter(apiKey: string | undefined, now: () => Date)
   router.post("/plan", async (req, res) => {
     const profile = readProfile(req.body);
     if (!profile) return res.status(400).json({ error: "VALIDATION_ERROR", message: "Provide a valid goal, fitness level, equipment and 1–7 workout days." });
-    if (!apiKey) return res.status(503).json({ error: "UNAVAILABLE", message: "Workout AI is not configured." });
+    if (!apiKey) return res.status(503).json({ error: "UNAVAILABLE", message: "Workout plans are not available right now. Try again later." });
     try {
       return res.json(await generate(profile));
     } catch {
@@ -253,8 +253,13 @@ export function createWorkoutRouter(apiKey: string | undefined, now: () => Date)
     if (!profile || !plan || !checkIns) {
       return res.status(400).json({ error: "VALIDATION_ERROR", message: "Provide a valid profile, current plan and recent check-ins." });
     }
-    if (!apiKey) return res.status(503).json({ error: "UNAVAILABLE", message: "Workout AI is not configured." });
+    if (!apiKey) return res.status(503).json({ error: "UNAVAILABLE", message: "Workout plans are not available right now. Try again later." });
     try {
+      if (profile.workoutDaysPerWeek < plan.sessions.length) {
+        // The profile now allows fewer days than the plan, so the schedule shrinks whatever the check-ins say.
+        const revised = await generate(profile, { action: "adjust_schedule", plan });
+        return res.json({ action: "adjust_schedule", plan: revised });
+      }
       const action = await decide(profile, plan, checkIns);
       const currentDays = plan.sessions.length;
       const repeatedConflict = checkIns.some((entry, index) =>
