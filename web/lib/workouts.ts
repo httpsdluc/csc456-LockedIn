@@ -3,6 +3,7 @@ import { request } from "./api";
 
 export type WorkoutPlan = {
   sessions: { title: string; exercises: { name: string; sets: number; target: string }[] }[];
+  source?: "ai" | "fallback";
 };
 
 export const EQUIPMENT = {

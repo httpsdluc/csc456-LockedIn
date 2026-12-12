@@ -160,12 +160,12 @@ function totalSets(plan: Plan): number {
 const fallbackFocuses = ["Full body", "Upper body", "Lower body"] as const;
 const fallbackExercises = {
   bodyweight: {
-    "Full body": ["Burpee", "Squat to push-up", "Mountain climber", "Bear crawl"],
-    "Upper body": ["Push-up", "Pike push-up", "Chair dip", "Plank"],
-    "Lower body": ["Bodyweight squat", "Reverse lunge", "Glute bridge", "Wall sit"],
+    "Full body": ["Burpee", "Squat to push-up", "Jump squat", "Mountain climber"],
+    "Upper body": ["Push-up", "Pike push-up", "Chair dip", "Shoulder tap"],
+    "Lower body": ["Bodyweight squat", "Reverse lunge", "Glute bridge", "Step-up"],
   },
   dumbbells: {
-    "Full body": ["Dumbbell thruster", "Renegade row", "Dumbbell swing", "Farmer carry"],
+    "Full body": ["Dumbbell thruster", "Renegade row", "Dumbbell swing", "Dumbbell clean"],
     "Upper body": ["Dumbbell press", "Dumbbell row", "Shoulder press", "Dumbbell curl"],
     "Lower body": ["Goblet squat", "Romanian deadlift", "Dumbbell lunge", "Calf raise"],
   },
