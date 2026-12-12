@@ -1,8 +1,9 @@
 import { useMemo, useSyncExternalStore } from "react";
 
-// The user's profile: what the dashboard and, later, the AI workout plans use.
-// The API has no profile endpoint yet (CONTRACT.md: "User profiles ... come in a
-// later sprint"), so it is saved in this browser until one exists.
+// The user's profile: what the dashboard and the AI workout plans use.
+// In live mode it is loaded from and saved to the API (GET/PUT /profile), and a
+// copy is kept in this browser so every page reads the same profile.
+// In demo mode (no API) it is only saved in this browser.
 
 export const GOALS = ["cut", "maintain", "bulk"] as const;
 export type Goal = (typeof GOALS)[number];
@@ -127,4 +128,56 @@ const readNothingOnServer = () => null;
 export function useSavedProfile(): Profile | null {
   const raw = useSyncExternalStore(subscribe, readSavedProfile, readNothingOnServer);
   return useMemo(() => parseProfile(raw), [raw]);
+}
+
+// ---- API (live mode) ----
+
+// An error whose message is safe to show the user.
+export class ProfileError extends Error {
+  name = "ProfileError";
+}
+
+async function failureMessage(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as
+      | { message?: unknown; error?: { message?: unknown } }
+      | null;
+    const message = body?.error?.message ?? body?.message;
+    if (typeof message === "string" && message) return message;
+  } catch {
+    // Not JSON: use the generic message below.
+  }
+  return `Request failed (${response.status})`;
+}
+
+// Accepts either the profile itself or { profile: ... }.
+const unwrap = (body: unknown): unknown =>
+  typeof body === "object" && body !== null && "profile" in body
+    ? (body as { profile: unknown }).profile
+    : body;
+
+// The saved profile, or null when none has been saved yet (404).
+export async function fetchProfile(baseUrl: string): Promise<Profile | null> {
+  const response = await fetch(`${baseUrl}/profile`);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new ProfileError(await failureMessage(response));
+
+  const profile = unwrap(await response.json().catch(() => null));
+  if (!isProfile(profile)) {
+    throw new ProfileError("The server sent a profile this page could not read.");
+  }
+  return profile;
+}
+
+// Saves the profile and returns what the server stored.
+export async function putProfile(baseUrl: string, profile: Profile): Promise<Profile> {
+  const response = await fetch(`${baseUrl}/profile`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(profile),
+  });
+  if (!response.ok) throw new ProfileError(await failureMessage(response));
+
+  const saved = unwrap(await response.json().catch(() => null));
+  return isProfile(saved) ? saved : profile;
 }
