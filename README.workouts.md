@@ -71,3 +71,8 @@ responses and cover generation, check-in persistence, invalid responses,
 and adapting a four-day plan to three days after recurring schedule
 conflicts. The UI test also verifies that the active plan changes only when
 the user accepts the proposal. These tests run without provider credentials.
+
+When the API has no AI key, `POST /workouts/review` returns 503 and the
+workouts page shows a friendly status note instead of an error; plans saved
+from the fallback generator carry a "Standard plan" label on the current
+plan.
