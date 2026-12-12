@@ -139,6 +139,7 @@ training days. Repeated schedule conflicts on the same session can remove
 one day, down to a minimum of one. A lower-confidence recommendation
 keeps the current plan.
 
-Both endpoints return a 400 for invalid input, 503 when workout AI is
-unconfigured, and 502 when an upstream request or response fails. Errors use
-the API's standard `{error, message}` shape.
+Both endpoints return a 400 for invalid input. `POST /workouts/review` also
+returns 503 when workout AI is unconfigured and 502 when an upstream request or
+response fails; `POST /workouts/plan` returns the fallback plan in those cases.
+Errors use the API's standard `{error, message}` shape.
