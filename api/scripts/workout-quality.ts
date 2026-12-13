@@ -16,7 +16,9 @@ import {
   type Summary,
 } from "./workoutQuality.js";
 
-const timeoutMs = 40_000;
+// A review can take up to 45 s (three 15 s provider calls when increase_volume retries once),
+// so leave room above that for network time.
+const timeoutMs = 60_000;
 
 const args = process.argv.slice(2);
 
@@ -55,6 +57,13 @@ async function post(path: string, body: unknown): Promise<{ status: number; body
   const payload = await response.json().catch(() => null);
   return { status: response.status, body: payload };
 }
+
+/** True when the request hit timeoutMs, as opposed to the API being unreachable. */
+function isTimeout(error: unknown): boolean {
+  return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+}
+
+const timeoutMessage = `timed out after ${timeoutMs / 1000} s`;
 
 function describeProfile(profile: Profile): string {
   return `${profile.goal} / ${profile.fitnessLevel} / ${profile.equipment}, ${profile.workoutDaysPerWeek} days`;
@@ -128,6 +137,11 @@ async function main(): Promise<void> {
     try {
       response = await post("/workouts/plan", profile);
     } catch (error) {
+      // A timeout is one failed sample: record it and keep the results collected so far.
+      if (isTimeout(error)) {
+        plans.push({ profile, source: "error", latencyMs: performance.now() - startedAt, violations: [], error: timeoutMessage });
+        continue;
+      }
       fail(`API not reachable at ${baseUrl}: ${error instanceof Error ? error.message : String(error)}`);
     }
     const latencyMs = performance.now() - startedAt;
@@ -153,6 +167,10 @@ async function main(): Promise<void> {
         try {
           response = await post("/workouts/review", body);
         } catch (error) {
+          if (isTimeout(error)) {
+            reviews.push({ name: scenario.name, expected: scenario.expected, action: null, error: timeoutMessage });
+            continue;
+          }
           fail(`API not reachable at ${baseUrl}: ${error instanceof Error ? error.message : String(error)}`);
         }
         const action = isRecord(response.body) && typeof response.body.action === "string"
