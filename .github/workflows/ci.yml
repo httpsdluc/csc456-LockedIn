@@ -41,7 +41,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.check.outputs.exists == 'true'
         with:
-          node-version: 20
+          node-version: ${{ matrix.package == 'web' && 24 || 20 }}
 
       - name: Install
         if: steps.check.outputs.exists == 'true'
@@ -100,7 +100,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.check.outputs.exists == 'true'
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Install and build web
         if: steps.check.outputs.exists == 'true'

@@ -3,7 +3,8 @@
 Both packages use Vitest with V8 coverage. The web package also uses React Testing
 Library and jsdom to test components without a browser or running API.
 
-Use Node 20.19 or newer (CI uses Node 20). Install each package's dependencies
+CI uses Node 20 for the API and Node 24 for web and end-to-end tests. Use
+Node 24 locally to run both suites. Install each package's dependencies
 with `npm ci`; run the commands below from the repository root.
 
 | Command | API | Web |
