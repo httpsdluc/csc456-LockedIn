@@ -27,21 +27,22 @@ npm run pass-rate                 # prints the pass rate from results/results.js
 
 ## Production heartbeat (SCRUM-36)
 
-Production target verified on 2026-11-22: `https://lockedin-sage.vercel.app`.
-The deployed dashboard currently uses **demo** mode. Configure the following
-GitHub Actions repository variables when wiring the scheduled workflow:
+On 2026-12-12, the production dashboard returned HTTP 200 and loaded both
+`/meals` and `/summary/daily` from `https://csc456-lockedin.onrender.com`.
+The production workflow sets `HEARTBEAT_EXPECTED_MODE` to **live** for both
+the browser check and latency history. A repository variable with that name
+has no effect. Configure these GitHub Actions repository variables:
 
 | Variable | Current value | Purpose |
 | --- | --- | --- |
 | `PRODUCTION_URL` | `https://lockedin-sage.vercel.app` | Exact dashboard URL to navigate to; HTTPS is required. |
-| `HEARTBEAT_EXPECTED_MODE` | `demo` | Explicitly `demo` or `live`; change to `live` when the deployed dashboard connects to its API. |
 | `HEARTBEAT_TIMEOUT_MS` | `30000` (optional) | Total readiness-test deadline, including navigation; whole milliseconds from 1000 to 120000. |
 
-Repository variables are not automatically exported locally. In PowerShell:
+For a local production check, set the URL and expected mode in PowerShell.
 
 ```powershell
 $env:PRODUCTION_URL = "https://lockedin-sage.vercel.app"
-$env:HEARTBEAT_EXPECTED_MODE = "demo"
+$env:HEARTBEAT_EXPECTED_MODE = "live"
 npm --prefix e2e run test:heartbeat
 npm --prefix e2e run heartbeat:summary
 ```
@@ -58,8 +59,8 @@ check. It does not assert specific meal counts or totals, submit forms, or delet
 meals. It works with an empty meal list and an exceeded calorie goal.
 
 The `Production heartbeat` workflow runs at minutes 17 and 47 of each hour (UTC)
-and supports **Run workflow** in GitHub Actions. Configure the required repository
-variables under **Settings → Secrets and variables → Actions → Variables** before
+and supports **Run workflow** in GitHub Actions. Configure `PRODUCTION_URL`
+under **Settings → Secrets and variables → Actions → Variables** before
 enabling the scheduled run. Missing or invalid settings fail the check. The job
 installs only e2e dependencies and Chromium; it does not build or start the app.
 Scheduled execution starts after the workflow is merged into the default branch;
@@ -113,7 +114,7 @@ From the repository root, clone the history once and refresh it before reporting
 ```bash
 git clone --single-branch --depth 1 --branch heartbeat-history https://github.com/httpsdluc/csc456-LockedIn.git ../lockedin-heartbeat-history
 git -C ../lockedin-heartbeat-history pull --ff-only
-node scripts/metrics/heartbeat-latency.mjs ../lockedin-heartbeat-history/runs 2026-12-01 2026-12-31 demo
+node scripts/metrics/heartbeat-latency.mjs ../lockedin-heartbeat-history/runs 2026-12-01 2026-12-31 live
 ```
 
 Both UTC dates are inclusive. The report averages `readinessLatencyMs` across
@@ -121,13 +122,10 @@ successful runs for the selected mode and reports sample, failed, and unavailabl
 counts. A window with zero samples has a null mean. Select `unknown` to inspect
 runs with missing or invalid mode configuration.
 
-- [ ] Before merge, Diana confirms the repository variables `PRODUCTION_URL`
-  and `HEARTBEAT_EXPECTED_MODE=demo` match the production dashboard.
+- [ ] Before merge, confirm `PRODUCTION_URL` points to the deployed dashboard
+  and the Vercel production build has `NEXT_PUBLIC_API_URL` set to the API origin.
 - [ ] After merge, manually dispatch **Production heartbeat** on `main`. Confirm
-  it passes in demo mode and its run ID appears in history with a readiness latency.
-- [ ] When the dashboard switches to its API, set `HEARTBEAT_EXPECTED_MODE=live`.
-  Manually dispatch on `main`, verify a passing live-mode summary and confirm
-  the same run ID and latency in history.
+  it passes in live mode and the run ID and readiness latency match the history record.
 
 ### Controlled validation
 

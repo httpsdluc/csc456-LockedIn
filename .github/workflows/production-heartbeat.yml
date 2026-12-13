@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  HEARTBEAT_EXPECTED_MODE: live
+
 concurrency:
   group: production-heartbeat-${{ github.ref }}
   cancel-in-progress: false
@@ -38,7 +41,6 @@ jobs:
         id: heartbeat
         env:
           PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
-          HEARTBEAT_EXPECTED_MODE: ${{ vars.HEARTBEAT_EXPECTED_MODE }}
           HEARTBEAT_TIMEOUT_MS: ${{ vars.HEARTBEAT_TIMEOUT_MS || '30000' }}
         run: npm run test:heartbeat
       - name: Publish heartbeat summary
@@ -72,13 +74,12 @@ jobs:
         env:
           STATUS: ${{ needs.heartbeat.outputs.status }}
           LATENCY: ${{ needs.heartbeat.outputs.latency }}
-          MODE: ${{ vars.HEARTBEAT_EXPECTED_MODE }}
         with:
           script: |
             const repo = context.repo;
             const branch = 'heartbeat-history';
             const { data: run } = await github.rest.actions.getWorkflowRun({ ...repo, run_id: context.runId });
-            const { STATUS, LATENCY, MODE } = process.env;
+            const { STATUS, LATENCY, HEARTBEAT_EXPECTED_MODE: MODE } = process.env;
             const latency = Number(LATENCY);
             const passed = STATUS === 'passed' && LATENCY && Number.isFinite(latency) && latency >= 0;
             const record = {
