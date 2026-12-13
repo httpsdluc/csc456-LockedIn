@@ -287,7 +287,7 @@ export default function WorkoutPlanner() {
           <div className="flex flex-wrap items-center gap-3">
             <button className={button} onClick={() => void run("review")}
               disabled={!canGenerate || !recent.length}>
-              {working === "review" ? "Reviewing… this can take up to 30 seconds" : "Review my week"}
+              {working === "review" ? "Reviewing… this can take up to 45 seconds" : "Review my week"}
             </button>
             <span className="text-sm text-[#D0CDEC]">{recent.length} recent {recent.length === 1 ? "check-in" : "check-ins"}</span>
             {!replacing && (

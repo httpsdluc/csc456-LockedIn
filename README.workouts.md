@@ -35,8 +35,10 @@ their existing routes and behavior.
   say which one it shows. The fallback uses only the selected equipment, rotates
   full-body, upper-body and lower-body sessions, and passes the same rep and set
   rules as the model.
-- Each provider call times out after 15 seconds. A review can make two calls,
-  so it can take up to about 30 seconds, and the page says so.
+- Each provider call times out after 15 seconds. A review makes one call to
+  decide, then one to revise the plan. When the decision is `increase_volume`,
+  an invalid revised plan gets one retry, so a review can take up to about
+  45 seconds, and the page says so. Nothing else is retried.
 - **Start a new plan** generates a replacement, for example after changing
   the goal, training days or equipment. It replaces the current plan and its
   check-ins.

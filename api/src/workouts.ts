@@ -276,8 +276,11 @@ export function createWorkoutRouter(apiKey: string | undefined, now: () => Date)
     ];
 
     let plan: Plan | null = null;
-    // One retry on an invalid plan; provider errors (post throwing) are not retried.
-    for (let attempt = 0; attempt < 2 && !plan; attempt++) {
+    // increase_volume gets one retry on an invalid plan, because the model often adds a set to every
+    // session instead of hitting the exact targets. New plans, reduce_volume and adjust_schedule are not
+    // retried. Provider errors (post throwing) are never retried, so the time limits still hold.
+    const attempts = revision?.action === "increase_volume" ? 2 : 1;
+    for (let attempt = 0; attempt < attempts && !plan; attempt++) {
       const response = await post("v1/chat/completions", {
         model: "deepseek/deepseek-v4.1-flash-1017",
         provider: { only: ["mistral"], allow_fallbacks: false, require_parameters: true },

@@ -225,7 +225,7 @@ describe("workout review", () => {
     ["reduce_volume", "too_hard", plan, 502],
     ["increase_volume", "too_easy", makePlan(4, 3), 502],
   ] as const)("validates a %s proposal against the current set count", async (action, result, revision, status) => {
-    // Invalid outputs are retried once, so both attempts get the same revision.
+    // Only increase_volume retries an invalid output, so it gets the same revision twice.
     stubFetch().mockResolvedValueOnce(decision(action))
       .mockResolvedValueOnce(completion(revision))
       .mockResolvedValueOnce(completion(revision));
@@ -273,6 +273,25 @@ describe("workout review", () => {
       .mockResolvedValueOnce(completion(planWithTotals([7, 7, 7, 6])));
     const res = await request(app()).post("/workouts/review").send({ ...review, checkIns: tooEasy });
     expect(res.status).toBe(502);
+  });
+
+  it("does not retry an invalid new plan; it serves the rule-based plan after one call", async () => {
+    const fetch = stubFetch().mockResolvedValueOnce(completion(invalidPlan));
+    const res = await request(app()).post("/workouts/plan").send(profile);
+    expect(res.status).toBe(200);
+    expect(res.body.source).toBe("fallback");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["reduce_volume", checkIns.map((entry) => ({ ...entry, result: "too_hard" }))],
+    ["adjust_schedule", checkIns],
+  ] as const)("does not retry an invalid %s revision", async (action, history) => {
+    const fetch = stubFetch().mockResolvedValueOnce(decision(action))
+      .mockResolvedValueOnce(completion(invalidPlan));
+    const res = await request(app()).post("/workouts/review").send({ ...review, checkIns: history });
+    expect(res.status).toBe(502);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it("does not retry when the provider request fails", async () => {
