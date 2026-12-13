@@ -1,34 +1,29 @@
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
 
-// Bricolage Grotesque for the wordmark, headings and big numbers;
-// Figtree for everything else.
-const fonts = {
-  "--font-display": "'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif",
-  fontFamily: "'Figtree', ui-sans-serif, system-ui, sans-serif",
-} as CSSProperties;
+// Fonts are loaded in app/layout.tsx with next/font.
+const fonts: CSSProperties = {
+  fontFamily: "var(--font-body), ui-sans-serif, system-ui, sans-serif",
+};
 
 const NAV = [
   { href: "/", label: "Dashboard" },
   { href: "/profile", label: "Profile" },
 ] as const;
 
+// Public uptime page for the web app (UptimeRobot).
+export const STATUS_URL = "https://stats.uptimerobot.com/jquU8yRRPp";
+
 type PageShellProps = {
-  current: (typeof NAV)[number]["href"];
+  // The page's nav tab. Leave it out on pages that aren't in the nav, like the 404 page.
+  current?: (typeof NAV)[number]["href"];
   children: ReactNode;
 };
 
-// Header, navigation and page background shared by every page.
+// Header, navigation, footer and page background shared by every page.
 export default function PageShell({ current, children }: PageShellProps) {
   return (
     <main className="min-h-screen bg-[#13122B] text-[#F1F0FA] [color-scheme:dark]" style={fonts}>
-      <link rel="preconnect" href="https://fonts.googleapis.com" />
-      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700&display=swap"
-      />
-
       <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
         <header className="mb-8 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
           <div>
@@ -72,6 +67,19 @@ export default function PageShell({ current, children }: PageShellProps) {
         </header>
 
         {children}
+
+        <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-[#2E2B57] pt-6 text-xs text-[#A9A7C9]">
+          <p>LockedIn gives general fitness guidance, not medical advice.</p>
+          <a
+            href={STATUS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="status-link"
+            className="font-medium text-[#B9B6DA] underline-offset-4 hover:text-[#F1F0FA] hover:underline focus-visible:outline-2 focus-visible:outline-[#8B7CFF]"
+          >
+            Service status ↗<span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        </footer>
       </div>
     </main>
   );

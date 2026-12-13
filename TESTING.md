@@ -3,7 +3,8 @@
 Both packages use Vitest with V8 coverage. The web package also uses React Testing
 Library and jsdom to test components without a browser or running API.
 
-Use Node 20.19 or newer (CI uses Node 20). Install each package's dependencies
+CI uses Node 20 for the API and Node 24 for web and end-to-end tests. Use
+Node 24 locally to run both suites. Install each package's dependencies
 with `npm ci`; run the commands below from the repository root.
 
 | Command | API | Web |
@@ -75,12 +76,13 @@ fork behavior on a fork PR after any required maintainer approval for CI.
 
 ## API integration tests and pass rate (SCRUM-34)
 
-The Supertest integration tests exercise Express routes, request validation,
-meal storage, daily summaries, and HTTP error handling together. Each test gets
-a fresh in-memory store and a fixed clock. They do not connect to a real database
-or production service; database integration requires separate tests when that
-adapter is introduced.
-
+The Supertest integration tests cover health, meals, profiles, and daily
+summaries. Profile tests exercise GET and PUT through Express, including
+rejected replacements, storage failures, and how goal changes affect remaining
+calories as meals are logged and deleted. Each test uses fresh in-memory stores
+and a fixed clock. PostgreSQL integration tests run separately when
+`TEST_DATABASE_URL` is configured. CI provides a PostgreSQL instance for
+these database-dependent tests.
 From the repository root:
 
 ```bash
@@ -97,7 +99,10 @@ node --test api/scripts/integration-pass-rate.test.mjs
 ```
 
 Vitest writes `api/test-results/tests.json`. The reporter selects only test files
-under `test/integration/`; unit tests never contribute to the integration count.
+under `test/integration/`. For example, `test/integration/profile.test.ts`
+counts toward the pass rate. The direct store and validation tests in
+`test/profile-store.test.ts` and `test/profile-validation.test.ts` count only
+toward the full API suite.
 It writes `api/test-results/integration-pass-rate.json` and, in GitHub Actions,
 appends a table to the API job summary. Reports are ignored by Git using the
 existing `test-results/` rule. One-shot test commands clear old reports before
