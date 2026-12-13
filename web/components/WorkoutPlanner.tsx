@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ApiError, errorMessage, getApiUrl } from "@/lib/api";
-import { useSavedProfile } from "@/lib/profile";
+import { fetchProfile, saveProfile, useSavedProfile, type Profile } from "@/lib/profile";
 import {
   CHECK_IN_RESULTS, EQUIPMENT, FOCUS_OPTIONS, SESSION_LENGTHS, TRAINING_WEEK_MS, generateWorkout,
   reviewWorkout, trainingWeek,
@@ -112,7 +112,9 @@ function Sessions({ plan, checkIns, onCheckIn, disabled }: {
 }
 
 export default function WorkoutPlanner() {
-  const profile = useSavedProfile();
+  const localProfile = useSavedProfile();
+  const [serverProfile, setServerProfile] = useState<Profile | null>(null);
+  const profile = localProfile ?? serverProfile;
   const raw = useSyncExternalStore(subscribe, readWorkout, () => null);
   const saved = useMemo(() => parseWorkout(raw), [raw]);
   const [selectedEquipment, setEquipment] = useState<Equipment | null>(null);
@@ -125,6 +127,26 @@ export default function WorkoutPlanner() {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const baseUrl = getApiUrl();
+
+  // A browser that never opened /profile has no copy of the profile. In live mode, load the
+  // one saved on the server and keep a copy, so the plan uses the same goal, level and days.
+  useEffect(() => {
+    if (!baseUrl || localProfile) return;
+    let cancelled = false;
+    fetchProfile(baseUrl).then(
+      (saved) => {
+        if (cancelled || !saved) return;
+        saveProfile(saved);
+        setServerProfile(saved);
+      },
+      () => {
+        // Server unreachable: keep pointing the user to /profile, the same as with no profile.
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [baseUrl, localProfile]);
   const equipment = selectedEquipment ?? saved?.equipment ?? "bodyweight";
   const sessionMinutes = selectedSessionMinutes ?? saved?.sessionMinutes ?? 45;
   const focus = selectedFocus ?? saved?.focus ?? "balanced";

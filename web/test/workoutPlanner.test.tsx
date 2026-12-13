@@ -74,9 +74,51 @@ it("uses the saved profile, remembers check-ins, and applies a revised plan only
   expect(screen.queryByTestId("generate-workout")).not.toBeInTheDocument();
 });
 
-it("points users without a saved profile to setup", () => {
+it("loads the profile saved on the server when this browser has no copy", async () => {
   vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.test");
+  const serverProfile = {
+    goal: "bulk", fitnessLevel: "intermediate", workoutDaysPerWeek: 3, dailyCalorieGoal: 2800,
+    updatedAt: "2026-12-13T20:00:00Z",
+  };
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json(serverProfile))
+    .mockResolvedValueOnce(Response.json(plan));
+  vi.stubGlobal("fetch", fetch);
+
   render(<WorkoutsPage />);
+  const generate = screen.getByRole("button", { name: "Generate workout plan" });
+  await vi.waitFor(() => expect(generate).toBeEnabled());
+  expect(fetch).toHaveBeenNthCalledWith(1, "https://api.example.test/profile");
+  expect(JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY) ?? "null")).toMatchObject({ goal: "bulk", workoutDaysPerWeek: 3 });
+
+  fireEvent.click(generate);
+  await screen.findByText("Workout plan saved.");
+  expect(JSON.parse(String(fetch.mock.calls[1]![1]?.body))).toMatchObject({
+    goal: "bulk", fitnessLevel: "intermediate", workoutDaysPerWeek: 3,
+  });
+});
+
+it("does not ask the server when this browser already has the profile", () => {
+  vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.test");
+  localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify({
+    goal: "cut", fitnessLevel: "beginner", workoutDaysPerWeek: 4, dailyCalorieGoal: 2400,
+  }));
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  vi.stubGlobal("fetch", fetch);
+
+  render(<WorkoutsPage />);
+  expect(screen.getByRole("button", { name: "Generate workout plan" })).toBeEnabled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("points users to setup when the server has no profile either", async () => {
+  vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.example.test");
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValue(Response.json({ error: "NOT_FOUND", message: "no profile saved yet" }, { status: 404 }));
+  vi.stubGlobal("fetch", fetch);
+
+  render(<WorkoutsPage />);
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
   expect(screen.getByRole("link", { name: "fitness profile" })).toHaveAttribute("href", "/profile");
   expect(screen.getByRole("button", { name: "Generate workout plan" })).toBeDisabled();
 });
