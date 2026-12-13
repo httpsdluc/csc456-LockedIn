@@ -49,18 +49,36 @@ function toMeal(row: MealRow): Meal {
   };
 }
 
+/**
+ * Whether to turn on TLS for this connection string. Hosted Postgres (Render, Neon)
+ * requires it; local, socket and docker-compose databases usually don't support it.
+ * An sslmode in the URL (e.g. ?sslmode=disable) still overrides this, since
+ * node-postgres applies URL settings last. Keep in sync with scripts/slowest-queries.mjs.
+ */
+export function needsTls(connectionString: string): boolean {
+  const host = new URL(connectionString).hostname;
+  // "" is a Unix socket (postgresql:///db); a host with no dot is a local or
+  // docker-compose service name (localhost, db, [::1]).
+  const local = host === "" || host === "127.0.0.1" || !host.includes(".");
+  return !local;
+}
+
 /** Postgres-backed store. Same behavior as MemoryMealStore, but data survives restarts. */
 export class PgMealStore implements MealStore {
-  constructor(private readonly pool: pg.Pool) {}
+  constructor(private readonly pool: pg.Pool) {
+    // The pool emits "error" when an idle connection drops (e.g. a database restart).
+    // With no listener Node exits; with one, the next query reconnects and /health
+    // reports 503 until the database is back.
+    pool.on("error", (err) => console.error("postgres idle client error:", err.message));
+  }
 
   /** Builds a pool from a connection string, e.g. DATABASE_URL. */
   static fromUrl(connectionString: string): PgMealStore {
-    // Hosted Postgres (Render, Neon) requires TLS; local and CI databases don't.
-    const local = /@(localhost|127\.0\.0\.1)[:/]/.test(connectionString);
     return new PgMealStore(
       new pg.Pool({
         connectionString,
-        ssl: local ? undefined : { rejectUnauthorized: false },
+        // Encrypts but doesn't verify the certificate: see "Known limits" in the README.
+        ssl: needsTls(connectionString) ? { rejectUnauthorized: false } : undefined,
         max: 5,
         // Fail fast so /health reports 503 instead of hanging when the database is down.
         connectionTimeoutMillis: 5_000,
@@ -82,7 +100,12 @@ export class PgMealStore implements MealStore {
     }
   }
 
-  /** Inserts the sample meals only when the table is empty, so restarts don't duplicate them. */
+  /**
+   * Inserts the sample meals only when the table is empty, so restarts don't duplicate them.
+   * Not safe if two instances start at the same time: both can see an empty table and
+   * seed twice. Fine for our single Render instance; use a transaction with a lock if
+   * that changes.
+   */
   async seedIfEmpty(meals: NewMeal[]): Promise<number> {
     const { rows } = await this.pool.query<{ count: string }>("SELECT count(*) FROM meals");
     if (Number(rows[0]?.count) > 0) return 0;

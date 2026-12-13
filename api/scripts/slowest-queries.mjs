@@ -25,8 +25,11 @@ if (!Number.isInteger(limit) || limit < 1) {
   process.exit(1);
 }
 
-const local = /@(localhost|127\.0\.0\.1)[:/]/.test(url);
-const client = new pg.Client({ connectionString: url, ssl: local ? undefined : { rejectUnauthorized: false } });
+// Same rule as needsTls() in src/pg-store.ts: TLS for hosted databases, not for
+// localhost, sockets or docker-compose service names. ?sslmode= in the URL overrides it.
+const host = new URL(url).hostname;
+const tls = !(host === "" || host === "127.0.0.1" || !host.includes("."));
+const client = new pg.Client({ connectionString: url, ssl: tls ? { rejectUnauthorized: false } : undefined });
 await client.connect();
 
 try {

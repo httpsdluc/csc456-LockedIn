@@ -68,6 +68,8 @@ The coverage report prints in the terminal and in the CI log for every PR. An HT
 ## Known limits (on purpose for Sprint 1)
 
 - **Calories above about 2.1 billion** pass validation but don't fit the `INTEGER` column, so Postgres returns a 500. Needs a max in CONTRACT.md first.
+- **TLS doesn't verify the certificate.** Hosted Postgres connections are encrypted with `rejectUnauthorized: false`, so we don't have to bundle each host's CA certificate. Local hosts (`localhost`, `127.0.0.1`, sockets, names with no dot like `db`) use no TLS. Add `?sslmode=disable` or `?sslmode=require` to the URL to override either way.
+- **Seeding assumes one instance.** If two API instances start on an empty table at the same time, both can add the sample meals.
 - **Days are UTC.** A meal at 9pm in New York lands on the next day's list. Fix when user profiles add a timezone.
 - **One demo user, no auth.** Same as CONTRACT.md.
 - **`goalCalories` is hardcoded to 2500** until profiles exist.
