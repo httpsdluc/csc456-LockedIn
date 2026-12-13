@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // e2e runs a second dev server for the Workouts tests; a separate build folder avoids Next's one-dev-server-per-folder lock.
+  // e2e runs extra dev servers for the mocked API and Workouts tests; a separate build folder for each avoids Next's one-dev-server-per-folder lock.
   distDir: process.env.NEXT_DIST_DIR || ".next",
   /* config options here */
   experimental: {

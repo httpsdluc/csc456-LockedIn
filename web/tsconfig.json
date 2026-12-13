@@ -29,6 +29,8 @@
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts",
     "**/*.mts",
+    ".next-api/types/**/*.ts",
+    ".next-api/dev/types/**/*.ts",
     ".next-workouts/types/**/*.ts",
     ".next-workouts/dev/types/**/*.ts"
   ],
