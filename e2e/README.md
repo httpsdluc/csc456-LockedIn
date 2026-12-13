@@ -18,9 +18,9 @@ npm run pass-rate                 # prints the pass rate from results/results.js
 - `WEB_DIR=path/to/web` points at a different copy of the web app.
 - Tests live in `tests/`. CI runs them in the `e2e` job and posts the pass rate to the run summary (metric xiii).
 - Requires the frontend from PR #4 (merge PR #2 and then PR #4 first).
-- All 10 tests run on desktop and mobile Chromium: 20 checks with no skipped placeholders.
+- All 14 tests (10 dashboard, 4 workouts) run on desktop and mobile Chromium: 28 checks with no skipped placeholders.
 - Covers dashboard totals, progress, macros, meal rows, adding/deleting meals, and invalid-calorie feedback.
-- `tests/workouts.spec.ts` covers the Workouts page (plan generation, fallback notice, weekly review, API errors) with `page.route` mocks, so no API or key is needed.
+- `tests/workouts.spec.ts` covers the Workouts page (plan generation, fallback notice, weekly review, a failed review that keeps the plan and check-ins) with `page.route` mocks, so no API or key is needed.
 - The local server and CI build use demo mode (`NEXT_PUBLIC_API_URL` empty) for isolated, repeatable UI tests. External sites must also use demo mode; meal tests change only browser state.
 - CI fails if the frontend is missing, runs the suite, publishes the pass rate even on test failures, and uploads JSON/HTML reports.
 - Pass-rate reporting returns a failure for zero tests, failures, flaky tests, skipped tests, or runner errors, after writing the results and summary.

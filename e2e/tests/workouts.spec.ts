@@ -27,6 +27,7 @@ type Plan = {
   sessions: { title: string; exercises: { name: string; sets: number; target: string }[] }[];
 };
 
+// Matches the saved profile: 4 workout days, so 4 sessions (21 sets in total).
 const aiPlan: Plan = {
   source: "ai",
   sessions: [
@@ -39,24 +40,54 @@ const aiPlan: Plan = {
     },
     {
       title: "Upper body strength",
-      exercises: [{ name: "Dumbbell bench press", sets: 3, target: "8–12 reps" }],
+      exercises: [
+        { name: "Dumbbell bench press", sets: 3, target: "8–12 reps" },
+        { name: "Dumbbell row", sets: 3, target: "8–12 reps" },
+      ],
+    },
+    {
+      title: "Full body",
+      exercises: [
+        { name: "Reverse lunge", sets: 3, target: "8–12 reps" },
+        { name: "Overhead press", sets: 2, target: "8–12 reps" },
+      ],
+    },
+    {
+      title: "Core and conditioning",
+      exercises: [
+        { name: "Plank", sets: 2, target: "30 seconds" },
+        { name: "Dead bug", sets: 2, target: "10–12 reps" },
+      ],
     },
   ],
 };
 
+// An increase_volume revision as the API builds it (#64): +1 set on the two lightest
+// sessions, so 21 sets become 23, within the allowed +1 to +2.
 const increasedPlan: Plan = {
   source: "ai",
   sessions: [
+    { ...aiPlan.sessions[0]!, title: "Lower body volume" },
+    aiPlan.sessions[1]!,
     {
-      title: "Lower body volume",
-      exercises: [{ name: "Goblet squat", sets: 4, target: "8–12 reps" }],
+      title: "Full body",
+      exercises: [
+        { name: "Reverse lunge", sets: 3, target: "8–12 reps" },
+        { name: "Overhead press", sets: 3, target: "8–12 reps" },
+      ],
     },
     {
-      title: "Upper body volume",
-      exercises: [{ name: "Dumbbell row", sets: 4, target: "8–12 reps" }],
+      title: "Core and conditioning",
+      exercises: [
+        { name: "Plank", sets: 3, target: "30 seconds" },
+        { name: "Dead bug", sets: 2, target: "10–12 reps" },
+      ],
     },
   ],
 };
+
+const totalSets = (plan: Plan) =>
+  plan.sessions.reduce((sum, session) => sum + session.exercises.reduce((n, exercise) => n + exercise.sets, 0), 0);
 
 const sessionHeading = (page: Page, title: string) =>
   page.getByRole("heading", { level: 3, name: title, exact: true });
@@ -127,6 +158,10 @@ test.describe("workout planner", () => {
   });
 
   test("a weekly review proposes more volume, and accepting it replaces the plan", async ({ page }) => {
+    // Keep the mocks honest: one session per workout day, and the increase adds 1 to 2 sets.
+    expect(aiPlan.sessions).toHaveLength(savedProfile.workoutDaysPerWeek);
+    expect(totalSets(increasedPlan) - totalSets(aiPlan)).toBe(2);
+
     const bodies: PlanBody[] = [];
     const reviews: Record<string, unknown>[] = [];
     await mockPlan(page, aiPlan, bodies);
@@ -176,17 +211,28 @@ test.describe("workout planner", () => {
     expect(JSON.parse(saved ?? "null")).toMatchObject({ plan: increasedPlan, checkIns: [] });
   });
 
-  test("a failed request shows the API error message", async ({ page }) => {
-    await page.route("**/workouts/plan", async (route: Route) => {
+  test("a failed review shows the API error and keeps the plan and check-ins", async ({ page }) => {
+    // /workouts/plan falls back to a rule-based plan when the AI fails, so the
+    // error path a user can still hit is a failed review.
+    await mockPlan(page, aiPlan);
+    await page.route("**/workouts/review", async (route: Route) => {
       await route.fulfill({ status: 502, json: { error: "UPSTREAM_ERROR", message: "The AI provider is unavailable." } });
     });
 
     await openWorkouts(page);
     await page.getByTestId("generate-workout").click();
+    await expect(sessionHeading(page, "Workout 1 · Lower body strength")).toBeVisible();
+    await page.getByLabel("Workout 1 check-in").selectOption("completed");
+    await page.getByLabel("Workout 2 check-in").selectOption("too_easy");
+    await page.getByRole("button", { name: "Review my week" }).click();
 
     await expect(page.getByTestId("workout-error")).toHaveText("The AI provider is unavailable.");
-    await expect(page.getByTestId("workout-sessions")).toHaveCount(0);
+    await expect(page.locator('section[aria-labelledby="proposed-workout"]')).toHaveCount(0);
+    await expect(sessionHeading(page, "Workout 1 · Lower body strength")).toBeVisible();
+    await expect(page.getByLabel("Workout 2 check-in")).toHaveValue("too_easy");
     const saved = await page.evaluate((key) => window.localStorage.getItem(key), workoutKey);
-    expect(saved).toBeNull();
+    const workout = JSON.parse(saved ?? "null") as { plan: Plan; checkIns: { session: number; result: string }[] };
+    expect(workout.plan).toEqual(aiPlan);
+    expect(workout.checkIns.map((entry) => [entry.session, entry.result])).toEqual([[1, "completed"], [2, "too_easy"]]);
   });
 });
