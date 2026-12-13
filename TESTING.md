@@ -80,8 +80,9 @@ The Supertest integration tests cover health, meals, profiles, and daily
 summaries. Profile tests exercise GET and PUT through Express, including
 rejected replacements, storage failures, and how goal changes affect remaining
 calories as meals are logged and deleted. Each test uses fresh in-memory stores
-and a fixed clock. No database or production service is required.
-
+and a fixed clock. PostgreSQL integration tests run separately when
+`TEST_DATABASE_URL` is configured. CI provides a PostgreSQL instance for
+these database-dependent tests.
 From the repository root:
 
 ```bash

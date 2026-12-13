@@ -1,5 +1,11 @@
+import type { Metadata } from "next";
 import PageShell from "@/components/PageShell";
 import ProfileForm from "@/components/ProfileForm";
+
+// Shows as "Profile · LockedIn" in the browser tab (see the template in app/layout.tsx).
+export const metadata: Metadata = {
+  title: "Profile",
+};
 
 export default function ProfilePage() {
   return (
