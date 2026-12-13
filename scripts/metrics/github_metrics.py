@@ -8,22 +8,32 @@ Usage:
     python scripts/metrics/github_metrics.py --since 2026-11-10 --until 2026-11-23
     python scripts/metrics/github_metrics.py --since 2026-11-10 --markdown
 
-Set GITHUB_TOKEN to raise the API rate limit (60 requests/hour without it).
+Sprint days are New York days: --since 2026-11-10 starts at midnight
+Eastern, not UTC.
+
+Set GITHUB_TOKEN to raise the API rate limit (60 requests/hour without it),
+for example GITHUB_TOKEN=$(gh auth token).
 Standard library only, so there is nothing to install.
 """
 import argparse
 import json
 import os
 import sys
+import urllib.error
 import urllib.request
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 DEFAULT_REPO = "httpsdluc/csc456-LockedIn"
 API = "https://api.github.com"
 # Reviews from bots (Copilot, Dependabot) are not code reviews by a teammate.
 BOT_SUFFIX = "[bot]"
 BOT_LOGINS = {"Copilot", "copilot-pull-request-reviewer"}
+# The team is in New York, so a sprint day runs midnight to midnight Eastern.
+TEAM_TZ = ZoneInfo("America/New_York")
+# GitHub returns user: null for deleted accounts and shows them as "ghost".
+GHOST = "ghost"
 
 
 def is_bot(login):
@@ -31,7 +41,12 @@ def is_bot(login):
 
 
 def parse_day(text):
-    return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    """Midnight at the start of that day in New York."""
+    return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=TEAM_TZ)
+
+
+def login_of(item):
+    return (item.get("user") or {}).get("login") or GHOST
 
 
 def parse_ts(text):
@@ -71,6 +86,8 @@ def summarize(pulls, reviews_by_pr, since, until):
     A PR counts for the sprint if it was opened or merged inside the window.
     A review counts if it was submitted inside the window, is not from a bot,
     and is not the author reviewing their own PR. Pending reviews are skipped.
+    "prs_without_review" looks at reviews from any date, so a PR reviewed
+    before the sprint started isn't listed.
     """
     people = defaultdict(lambda: {"prs": [], "reviews": []})
     prs = []
@@ -80,7 +97,7 @@ def summarize(pulls, reviews_by_pr, since, until):
         merged = parse_ts(pr["merged_at"]) if pr.get("merged_at") else None
         if not (in_window(created, since, until) or in_window(merged, since, until)):
             continue
-        author = pr["user"]["login"]
+        author = login_of(pr)
         if is_bot(author):
             continue
         state = "merged" if merged else pr["state"]
@@ -89,13 +106,15 @@ def summarize(pulls, reviews_by_pr, since, until):
         prs.append(entry)
         people[author]["prs"].append(entry)
 
+    ever_reviewed = set()
     for pr in pulls:
         for rv in reviews_by_pr.get(pr["number"], []):
             if rv.get("state") == "PENDING" or not rv.get("submitted_at"):
                 continue
-            login = (rv.get("user") or {}).get("login", "")
-            if not login or is_bot(login) or login == pr["user"]["login"]:
+            login = login_of(rv)
+            if login == GHOST or is_bot(login) or login == login_of(pr):
                 continue
+            ever_reviewed.add(pr["number"])
             if not in_window(parse_ts(rv["submitted_at"]), since, until):
                 continue
             entry = {"pr": pr["number"], "reviewer": login, "state": rv["state"].lower(),
@@ -108,16 +127,22 @@ def summarize(pulls, reviews_by_pr, since, until):
     for p in people.values():
         p["prs"].sort(key=lambda x: x["number"])
         p["reviews"].sort(key=lambda x: x["pr"])
-    reviewed_prs = {r["pr"] for r in reviews}
+    pr_numbers = {p["number"] for p in prs}
+    on_sprint_prs = [r for r in reviews if r["pr"] in pr_numbers]
     return {
         "since": since.date().isoformat(),
         "until": (until - timedelta(days=1)).date().isoformat(),
         "pr_count": len(prs),
         "merged_count": sum(1 for p in prs if p["state"] == "merged"),
         "review_count": len(reviews),
-        # Reviews in the window divided by PRs in the window (metric ix).
+        # Metric viii in the report counts approving reviews only.
+        "approval_count": sum(1 for r in reviews if r["state"] == "approved"),
+        # Reviews in the window divided by PRs in the window (metric ix). Includes
+        # reviews on PRs opened before the sprint.
         "reviews_per_pr": round(len(reviews) / len(prs), 2) if prs else 0.0,
-        "prs_without_review": [p["number"] for p in prs if p["number"] not in reviewed_prs],
+        # Only reviews on this sprint's PRs, divided by this sprint's PRs.
+        "reviews_per_pr_in_window": round(len(on_sprint_prs) / len(prs), 2) if prs else 0.0,
+        "prs_without_review": [p["number"] for p in prs if p["number"] not in ever_reviewed],
         "prs": prs,
         "reviews": reviews,
         "people": {k: dict(v) for k, v in sorted(people.items(), key=lambda kv: kv[0].lower())},
@@ -129,8 +154,9 @@ def to_markdown(m):
         "## GitHub metrics, %s to %s" % (m["since"], m["until"]),
         "",
         "- PRs: %d (%d merged)" % (m["pr_count"], m["merged_count"]),
-        "- Reviews: %d" % m["review_count"],
-        "- Reviews per PR: %.2f" % m["reviews_per_pr"],
+        "- Reviews: %d (%d approvals)" % (m["review_count"], m["approval_count"]),
+        "- Reviews per PR: %.2f (%.2f counting only reviews on this sprint's PRs)"
+        % (m["reviews_per_pr"], m["reviews_per_pr_in_window"]),
         "- PRs with no review yet: %s" % (", ".join("#%d" % n for n in m["prs_without_review"]) or "none"),
         "",
         "| Person | PRs | Reviews |",
@@ -159,9 +185,20 @@ def main(argv=None):
 
     token = os.environ.get("GITHUB_TOKEN")
     base = "%s/repos/%s" % (API, args.repo)
-    pulls = get_all(base + "/pulls?state=all", token)
-    reviews_by_pr = {pr["number"]: get_all("%s/pulls/%d/reviews" % (base, pr["number"]), token)
-                     for pr in pulls}
+    try:
+        pulls = get_all(base + "/pulls?state=all", token)
+        reviews_by_pr = {pr["number"]: get_all("%s/pulls/%d/reviews" % (base, pr["number"]), token)
+                         for pr in pulls}
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 429):
+            hint = "" if token else " Set GITHUB_TOKEN, for example GITHUB_TOKEN=$(gh auth token)."
+            sys.stderr.write("GitHub API rate limit hit (HTTP %d).%s\n" % (e.code, hint))
+        else:
+            sys.stderr.write("GitHub API error: HTTP %d %s (%s)\n" % (e.code, e.reason, e.url))
+        return 1
+    except urllib.error.URLError as e:
+        sys.stderr.write("Couldn't reach the GitHub API: %s\n" % e.reason)
+        return 1
     m = summarize(pulls, reviews_by_pr, since, until)
     sys.stdout.write(to_markdown(m) if args.markdown else json.dumps(m, indent=2) + "\n")
     return 0
