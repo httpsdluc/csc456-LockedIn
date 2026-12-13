@@ -78,10 +78,9 @@ fork behavior on a fork PR after any required maintainer approval for CI.
 
 The Supertest integration tests exercise Express routes, request validation,
 meal storage, daily summaries, and HTTP error handling together. Each test gets
-a fresh in-memory store and a fixed clock. They do not connect to a real database
-or production service; database integration requires separate tests when that
-adapter is introduced.
-
+a fresh in-memory store and a fixed clock. PostgreSQL integration tests run
+separately when TEST_DATABASE_URL is configured. CI provides a PostgreSQL
+instance for these database-dependent tests.
 From the repository root:
 
 ```bash
