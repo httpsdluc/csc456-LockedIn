@@ -17,6 +17,7 @@
 /.next/
 /.next-api/
 /out/
+/.next-api/
 
 # production
 /build
