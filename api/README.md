@@ -46,7 +46,7 @@ The coverage report prints in the terminal and in the CI log for every PR. An HT
 |---|---|---|
 | `PORT` | `3001` | Port to listen on. 3001 so it doesn't clash with Next.js on 3000. |
 | `GIT_SHA` | `dev` | Commit being run. `/health` reports the first 7 characters so we can tell which deploy is live. On Render this falls back to `RENDER_GIT_COMMIT`, so it doesn't need setting. |
-| `CORS_ORIGIN` | `*` | The web app's URL once it's deployed. Lock this down before real users. |
+| `CORS_ORIGIN` | `*` | Which site may call the API from a browser. Production sets it to `https://lockedin-sage.vercel.app` in `render.yaml`. One origin only, so Vercel preview URLs can't call the production API. |
 | `SEED_FIXTURES` | `true` | Set to `false` to start with no meals. |
 
 ## Code layout

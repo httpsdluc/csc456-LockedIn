@@ -16,8 +16,9 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "20"
-      # Lock this to the web app's URL once it's deployed (#15).
+      # Only the deployed web app may call the API from a browser (#15).
+      # Local dev doesn't set this, so it stays "*" there.
       - key: CORS_ORIGIN
-        value: "*"
+        value: "https://lockedin-sage.vercel.app"
       - key: SEED_FIXTURES
         value: "true"
