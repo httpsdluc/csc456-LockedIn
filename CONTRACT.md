@@ -115,6 +115,22 @@ GET /summary/daily?date=2026-10-26
 → 200 {"date":"2026-10-26","calories":1150,"proteinG":87,"carbsG":136,"fatG":25,"goalCalories":2500,"remainingCalories":1350,"mealCount":3}
 ```
 
+## GET /summary/weekly
+
+Totals for the 7 days ending on `end`, oldest first. `end` defaults to today. Days are UTC, the same as
+`/summary/daily`. `goalCalories` is the profile's `dailyCalorieGoal`, or 2500 when no profile is saved.
+A day is `onTrack` when it has at least one meal and its calories are from 90% to 110% of `goalCalories`.
+`days` always has exactly 7 entries, including days with no meals.
+
+```http
+GET /summary/weekly?end=2026-10-26
+→ 200 {"end":"2026-10-26","goalCalories":2500,"daysOnTrack":0,"days":[
+        {"date":"2026-10-20","calories":0,"proteinG":0,"carbsG":0,"fatG":0,"mealCount":0,"onTrack":false},
+        ...
+        {"date":"2026-10-26","calories":1150,"proteinG":87,"carbsG":136,"fatG":25,"mealCount":3,"onTrack":false}]}
+→ 400 {"error":"VALIDATION_ERROR","message":"end must be a real date in YYYY-MM-DD format","requestId":"..."}
+```
+
 ## Database
 
 ```sql
