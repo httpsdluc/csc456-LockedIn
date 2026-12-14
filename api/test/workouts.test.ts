@@ -116,6 +116,16 @@ describe("workout plans", () => {
     expect((await request(unconfigured).post("/workouts/review").send(review)).status).toBe(503);
   });
 
+  it("puts the request id on workout errors, like every other error (#26)", async () => {
+    const invalid = await request(app()).post("/workouts/plan").set("X-Request-Id", "workout-test-1").send({});
+    expect(invalid.status).toBe(400);
+    expect(invalid.body).toEqual({ error: "VALIDATION_ERROR", message: expect.any(String), requestId: "workout-test-1" });
+
+    const unavailable = await request(buildApp().app).post("/workouts/review").send(review);
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.body.requestId).toBe(unavailable.headers["x-request-id"]);
+  });
+
   const goals = ["cut", "maintain", "bulk"] as const;
   const levels = ["beginner", "intermediate", "advanced"] as const;
   const equipment = ["bodyweight", "dumbbells", "gym"] as const;

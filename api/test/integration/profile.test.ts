@@ -10,7 +10,7 @@ describe("GET /profile", () => {
   it("is 404 until a profile is saved", async () => {
     const res = await request(buildApp().app).get("/profile");
     expect(res.status).toBe(404);
-    expect(res.body).toEqual({ error: "NOT_FOUND", message: "no profile saved yet" });
+    expect(res.body).toEqual({ error: "NOT_FOUND", message: "no profile saved yet", requestId: expect.any(String) });
   });
 
   it("returns the saved profile", async () => {
@@ -56,6 +56,7 @@ describe("PUT /profile", () => {
     expect(res.body).toEqual({
       error: "VALIDATION_ERROR",
       message: "dailyCalorieGoal must be a whole number from 1000 to 6000",
+      requestId: expect.any(String),
     });
     expect((await request(app).get("/profile")).body.dailyCalorieGoal).toBe(2200);
   });
@@ -109,7 +110,8 @@ describe("profile storage failures", () => {
       try {
         const res = writing ? await request(app).put(path).send(cut) : await request(app).get(path);
         expect(res.status).toBe(500);
-        expect(res.body).toEqual({ error: "INTERNAL_ERROR", message: "something went wrong" });
+        // Every error carries the request's id (#26), so a 500 can be matched to its log line.
+        expect(res.body).toEqual({ error: "INTERNAL_ERROR", message: "something went wrong", requestId: expect.any(String) });
       } finally {
         log.mockRestore();
       }

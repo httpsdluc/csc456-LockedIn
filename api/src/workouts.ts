@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { parseDay } from "./dates.js";
+import { requestIdOf } from "./request-log.js";
 
 const goals = ["cut", "maintain", "bulk"] as const;
 const levels = ["beginner", "intermediate", "advanced"] as const;
@@ -335,7 +336,7 @@ export function createWorkoutRouter(apiKey: string | undefined, now: () => Date)
 
   router.post("/plan", async (req, res) => {
     const profile = readProfile(req.body);
-    if (!profile) return res.status(400).json({ error: "VALIDATION_ERROR", message: "Provide a valid goal, fitness level, equipment, 1–7 workout days, session length and focus." });
+    if (!profile) return res.status(400).json({ error: "VALIDATION_ERROR", message: "Provide a valid goal, fitness level, equipment, 1–7 workout days, session length and focus.", requestId: requestIdOf(res) });
     if (apiKey) {
       try {
         return res.json({ ...await generate(profile), source: "ai" });
@@ -351,9 +352,9 @@ export function createWorkoutRouter(apiKey: string | undefined, now: () => Date)
     const plan = readPlan(req.body?.plan);
     const checkIns = plan && readCheckIns(req.body?.checkIns, plan.sessions.length, now());
     if (!profile || !plan || !checkIns) {
-      return res.status(400).json({ error: "VALIDATION_ERROR", message: "Provide a valid profile, current plan and recent check-ins." });
+      return res.status(400).json({ error: "VALIDATION_ERROR", message: "Provide a valid profile, current plan and recent check-ins.", requestId: requestIdOf(res) });
     }
-    if (!apiKey) return res.status(503).json({ error: "UNAVAILABLE", message: "Workout plans are not available right now. Try again later." });
+    if (!apiKey) return res.status(503).json({ error: "UNAVAILABLE", message: "Workout plans are not available right now. Try again later.", requestId: requestIdOf(res) });
     try {
       if (profile.workoutDaysPerWeek < plan.sessions.length) {
         // The profile now allows fewer days than the plan, so the schedule shrinks whatever the check-ins say.
@@ -382,7 +383,7 @@ export function createWorkoutRouter(apiKey: string | undefined, now: () => Date)
       const revised = await generate({ ...profile, workoutDaysPerWeek: days }, { action, plan });
       return res.json({ action, plan: revised });
     } catch {
-      return res.status(502).json({ error: "UPSTREAM_ERROR", message: "Could not review your workouts. Try again." });
+      return res.status(502).json({ error: "UPSTREAM_ERROR", message: "Could not review your workouts. Try again.", requestId: requestIdOf(res) });
     }
   });
 
