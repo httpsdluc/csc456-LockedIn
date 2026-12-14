@@ -55,6 +55,63 @@ export function summarize(
   };
 }
 
+// GET /summary/weekly (CONTRACT.md): the 7 days ending on `end`, oldest first.
+export type WeeklyDay = {
+  date: string;
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  mealCount: number;
+  onTrack: boolean;
+};
+
+export type WeeklySummary = {
+  end: string;
+  goalCalories: number;
+  daysOnTrack: number;
+  days: WeeklyDay[];
+};
+
+// Same rule as the API: a day with at least one meal and 90% to 110% of the goal.
+export function isOnTrack(calories: number, mealCount: number, goalCalories: number): boolean {
+  return mealCount > 0 && calories >= goalCalories * 0.9 && calories <= goalCalories * 1.1;
+}
+
+// Shifts a YYYY-MM-DD date by whole days, in UTC like the API.
+export function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+// The week in demo and offline mode. Sample meals have no real history, so the
+// last day holds today's totals and the six days before it are empty.
+export function weekEndingWith(today: DailySummary, goalCalories: number): WeeklySummary {
+  const days: WeeklyDay[] = Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(today.date, i - 6);
+    if (i < 6) {
+      return { date, calories: 0, proteinG: 0, carbsG: 0, fatG: 0, mealCount: 0, onTrack: false };
+    }
+    const { calories, proteinG, carbsG, fatG, mealCount } = today;
+    return {
+      date,
+      calories,
+      proteinG,
+      carbsG,
+      fatG,
+      mealCount,
+      onTrack: isOnTrack(calories, mealCount, goalCalories),
+    };
+  });
+  return {
+    end: today.date,
+    goalCalories,
+    daysOnTrack: days.filter((day) => day.onTrack).length,
+    days,
+  };
+}
+
 export async function request<T>(
   baseUrl: string,
   path: string,
@@ -88,6 +145,11 @@ export function fetchMeals(baseUrl: string): Promise<Meal[]> {
 
 export function fetchDailySummary(baseUrl: string): Promise<DailySummary> {
   return request<DailySummary>(baseUrl, "/summary/daily");
+}
+
+export function fetchWeeklySummary(baseUrl: string, end?: string): Promise<WeeklySummary> {
+  const query = end ? `?end=${encodeURIComponent(end)}` : "";
+  return request<WeeklySummary>(baseUrl, `/summary/weekly${query}`);
 }
 
 export function createMeal(baseUrl: string, meal: NewMeal): Promise<Meal> {

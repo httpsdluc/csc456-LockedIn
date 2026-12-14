@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import MealForm from "./MealForm";
+import WeeklyTrend from "./WeeklyTrend";
 import {
   dailySummary as sampleSummary,
   meals as sampleMeals,
@@ -16,9 +17,12 @@ import {
   errorMessage,
   fetchDailySummary,
   fetchMeals,
+  fetchWeeklySummary,
   getApiUrl,
   summarize,
+  weekEndingWith,
   type NewMeal,
+  type WeeklySummary,
 } from "@/lib/api";
 import { useSavedProfile } from "@/lib/profile";
 
@@ -86,6 +90,10 @@ export default function Dashboard() {
   const [liveSummary, setLiveSummary] = useState<DailySummary | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const savedProfile = useSavedProfile();
+  const [liveWeek, setLiveWeek] = useState<WeeklySummary | null>(null);
+  const [weekError, setWeekError] = useState<string | null>(null);
+  // Bumped after every successful refresh, so the week reloads with the meals.
+  const [weekVersion, setWeekVersion] = useState(0);
 
   useEffect(() => {
     if (!apiUrl) return;
@@ -109,6 +117,27 @@ export default function Dashboard() {
     };
   }, [apiUrl]);
 
+  // The week loads on its own: if it fails, the rest of the dashboard still works.
+  useEffect(() => {
+    if (mode !== "live" || !apiUrl) return;
+
+    let cancelled = false;
+    fetchWeeklySummary(apiUrl)
+      .then((week) => {
+        if (cancelled) return;
+        setLiveWeek(week);
+        setWeekError(null);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setWeekError("Could not load this week. Refresh the page to try again.");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, apiUrl, weekVersion]);
+
   // Each refresh gets a number. When several overlap (say, two quick deletes),
   // only the newest one updates the page, so an older, slower response can't
   // overwrite newer data.
@@ -128,6 +157,7 @@ export default function Dashboard() {
     const [loadedMeals, loadedSummary] = loaded;
     setMeals(loadedMeals);
     setLiveSummary(loadedSummary);
+    setWeekVersion((version) => version + 1);
   }
 
   // A failed save is left to MealForm, which shows it under the form.
@@ -188,6 +218,8 @@ export default function Dashboard() {
   const progress =
     goalCalories > 0 ? Math.min((summary.calories / goalCalories) * 100, 100) : 0;
   const overGoal = remainingCalories < 0;
+
+  const week = mode === "live" ? liveWeek : weekEndingWith(summary, goalCalories);
 
   const macroCalories = MACROS.map((macro) => summary[macro.key] * macro.kcalPerGram);
   const macroTotal = macroCalories.reduce((sum, value) => sum + value, 0);
@@ -313,6 +345,8 @@ export default function Dashboard() {
           </div>
         </div>
       </section>
+
+      <WeeklyTrend week={week} error={mode === "live" ? weekError : null} />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-start">
         {/* Log a Meal */}

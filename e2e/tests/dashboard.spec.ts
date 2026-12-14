@@ -41,6 +41,18 @@ test.describe("daily dashboard", () => {
   });
 });
 
+test.describe("this week", () => {
+  test("shows 7 days with today's sample meals on the last one", async ({ page }) => {
+    const card = page.getByTestId("weekly-trend");
+    await expect(card.getByRole("heading", { level: 2, name: "This week" })).toBeVisible();
+    await expect(card.getByTestId("week-bar")).toHaveCount(7);
+    await expect(card.getByTestId("week-bar").last()).toHaveAccessibleName(
+      `Mon Oct 26: ${dailySummary.calories.toLocaleString("en-US")} of ${dailySummary.goalCalories.toLocaleString("en-US")} calories`
+    );
+    await expect(card.getByTestId("week-on-track")).toHaveText("On track 0 of 7 days");
+  });
+});
+
 test.describe("today's meals", () => {
   test("lists every meal with its calories", async ({ page }) => {
     await expect(page.getByRole("heading", { level: 2, name: "Today's Meals" })).toBeVisible();

@@ -75,6 +75,21 @@ describe("dashboard in demo mode (no API configured)", () => {
     expect(stat("progress")).toHaveTextContent("100%");
   });
 
+  it("shows this week, with today's sample meals on the last day", async () => {
+    render(<Home />);
+
+    const bars = screen.getAllByTestId("week-bar");
+    expect(bars).toHaveLength(7);
+    expect(bars[6]).toHaveAccessibleName("Mon Oct 26: 1,150 of 2,500 calories");
+
+    logMeal("Apple", "200");
+    await waitFor(() =>
+      expect(screen.getAllByTestId("week-bar")[6]).toHaveAccessibleName(
+        "Mon Oct 26: 1,350 of 2,500 calories"
+      )
+    );
+  });
+
   it("deletes meals and shows the empty state", async () => {
     render(<Home />);
 
@@ -311,6 +326,45 @@ describe("dashboard connected to the API", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.getByText("Apple")).toBeInTheDocument();
     expect(screen.queryByTestId("meal-list-error")).not.toBeInTheDocument();
+  });
+
+  it("shows this week from the API and refreshes it after adding a meal", async () => {
+    useLiveApi();
+    installFakeApi([yogurt]);
+    render(<Home />);
+    await screen.findByText("Greek yogurt");
+
+    const lastBar = async () => (await screen.findAllByTestId("week-bar"))[6];
+    expect(await lastBar()).toHaveAccessibleName("Sat Nov 7: 150 of 2,500 calories");
+
+    logMeal("Apple", "95");
+
+    await waitFor(async () =>
+      expect(await lastBar()).toHaveAccessibleName("Sat Nov 7: 245 of 2,500 calories")
+    );
+  });
+
+  it("refreshes this week after deleting a meal", async () => {
+    useLiveApi();
+    installFakeApi([yogurt]);
+    render(<Home />);
+    await screen.findAllByTestId("week-bar");
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Greek yogurt" }));
+
+    expect(await screen.findByTestId("week-empty")).toHaveTextContent("Log meals to see your week.");
+  });
+
+  it("keeps the dashboard working when this week fails to load", async () => {
+    useLiveApi();
+    installFakeApi([yogurt], {
+      weeklyError: { status: 500, body: { error: "INTERNAL", message: "boom" } },
+    });
+    render(<Home />);
+
+    expect(await screen.findByTestId("week-error")).toHaveTextContent("Could not load this week");
+    expect(screen.getByText("Greek yogurt")).toBeInTheDocument();
+    expect(screen.queryByText("Could not reach the server", { exact: false })).not.toBeInTheDocument();
   });
 
   it("shows 0% progress when the goal is 0", async () => {

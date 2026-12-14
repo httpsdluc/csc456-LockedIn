@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type { Meal } from "../lib/fixtures";
-import { summarize } from "../lib/api";
+import { summarize, weekEndingWith } from "../lib/api";
 
 export const API_URL = "http://api.test";
 
@@ -26,6 +26,7 @@ type FakeApiOptions = {
   goalCalories?: number;
   postError?: { status: number; body: unknown };
   deleteError?: { status: number; body: unknown };
+  weeklyError?: { status: number; body: unknown };
 };
 
 // A small in-memory version of the API in CONTRACT.md, installed as fetch.
@@ -43,6 +44,14 @@ export function installFakeApi(initialMeals: Meal[], options: FakeApiOptions = {
 
     if (url === `${API_URL}/summary/daily` && method === "GET") {
       return jsonResponse(summarize(serverMeals, "2026-11-07", options.goalCalories));
+    }
+
+    if (url === `${API_URL}/summary/weekly` && method === "GET") {
+      if (options.weeklyError) {
+        return jsonResponse(options.weeklyError.body, options.weeklyError.status);
+      }
+      const goal = options.goalCalories ?? 2500;
+      return jsonResponse(weekEndingWith(summarize(serverMeals, "2026-11-07", goal), goal));
     }
 
     if (url === `${API_URL}/meals` && method === "POST") {
