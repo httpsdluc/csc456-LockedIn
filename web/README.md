@@ -62,9 +62,15 @@ Key elements have `data-testid`s (for example `stat-calories-consumed`, `meal-na
 
 ## Deploy
 
+Production is **https://lockedin-sage.vercel.app** (the `lockedin` project on Vercel, root directory `web`). The API only accepts browser requests from that URL (`CORS_ORIGIN` in `render.yaml`), so keep the domain the same.
+
+**Automatic deploys:** in the Vercel dashboard, open the project's **Settings → Git**, connect `httpsdluc/csc456-LockedIn`, and set the production branch to `main`. After that, every merge to `main` deploys to production, and each PR gets a preview URL. (Preview URLs can't call the production API because of CORS. That's expected.)
+
+**Manual deploy**, until Git is connected or if you need to redeploy:
+
 ```bash
 cd web
 npx vercel --prod
 ```
 
-This deploys to the `lockedin` project on Vercel. The live URL stays the same, so the uptime monitor keeps tracking it. Deploys aren't automatic yet, so run this after changes merge to `main`.
+`NEXT_PUBLIC_API_URL` must be set to `https://csc456-lockedin.onrender.com` in **Settings → Environment Variables** for Production.
