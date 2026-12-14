@@ -61,7 +61,7 @@ Loading, offline fallback, and an unexpected demo banner cannot pass a live-mode
 check. It does not assert specific meal counts or totals, submit forms, or delete
 meals. It works with an empty meal list and an exceeded calorie goal.
 
-The `Production heartbeat` workflow runs at minutes 17 and 47 of each hour (UTC)
+The `Production heartbeat` workflow runs at minutes 13 and 43 of each hour (UTC)
 and supports **Run workflow** in GitHub Actions. Configure `PRODUCTION_URL`
 under **Settings → Secrets and variables → Actions → Variables** before
 enabling the scheduled run. Missing or invalid settings fail the check. The job
