@@ -67,7 +67,8 @@ into an issue, a PR, or a report from this script.
 
 ## First measurement (Dec 12)
 
-`--samples 9 --reviews` against a local API with a real key:
+`--samples 9 --reviews` against a local API with a real key (note: the first 9
+samples are `bodyweight` only, as `equipment` cycles every 9 samples):
 
 | Branch | AI plans passing all rules | Review scenarios matching | Plan latency p50 / p95 |
 | --- | --- | --- | --- |

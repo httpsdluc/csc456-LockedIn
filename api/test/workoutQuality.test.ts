@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   checkPlan,
+  checkRevisedPlan,
   percentile,
   reviewScenarios,
   sampleProfiles,
@@ -185,5 +186,38 @@ describe("sampleProfiles", () => {
     expect(profiles.map((profile) => profile.goal)).toEqual(["cut", "maintain", "bulk", "cut", "maintain", "bulk"]);
     expect(profiles.map((profile) => profile.workoutDaysPerWeek)).toEqual([2, 3, 4, 5, 2, 3]);
     expect(profiles[3]!.fitnessLevel).toBe("intermediate");
+  });
+});
+
+describe("checkRevisedPlan", () => {
+  it("allows volume actions to exceed or drop below baseline session set range", () => {
+    const highVolume = plan([["12 reps", 4], ["12 reps", 4], ["12 reps", 4]]);
+    expect(checkRevisedPlan(beginnerCut, "increase_volume", highVolume)).toEqual([]);
+
+    const lowVolume = plan([["12 reps", 2]]);
+    expect(checkRevisedPlan(beginnerCut, "reduce_volume", lowVolume)).toEqual([]);
+  });
+
+  it("still flags invalid exercise sets or rep targets on volume revisions", () => {
+    const badExerciseSets = plan([["12 reps", 5]]);
+    expect(checkRevisedPlan(beginnerCut, "increase_volume", badExerciseSets)).toEqual([
+      'session 1: "Exercise 1" has 5 sets, allowed 1-4',
+      'session 2: "Exercise 1" has 5 sets, allowed 1-4',
+    ]);
+  });
+
+  it("allows adjust_schedule to shrink sessions but rejects empty or expanded schedules", () => {
+    const shrunk = plan([["12 reps", 3], ["12 reps", 3]], 1);
+    expect(checkRevisedPlan(beginnerCut, "adjust_schedule", shrunk)).toEqual([]);
+
+    const empty: Plan = { sessions: [] };
+    expect(checkRevisedPlan(beginnerCut, "adjust_schedule", empty)).toEqual([
+      "plan has 0 sessions, expected 1-2",
+    ]);
+
+    const expanded = plan([["12 reps", 3], ["12 reps", 3]], 3);
+    expect(checkRevisedPlan(beginnerCut, "adjust_schedule", expanded)).toEqual([
+      "plan has 3 sessions, expected 1-2",
+    ]);
   });
 });

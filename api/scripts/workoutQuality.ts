@@ -48,12 +48,23 @@ export function sessionSetRange(profile: Profile): readonly [number, number] {
 /** "10-12 reps" and "10–12 reps" both parse; anything without a rep count is a time target. */
 const repPattern = /(\d+)(?:\s*[–-]\s*(\d+))?\s*reps?\b/i;
 
+export type CheckPlanOptions = {
+  /** Allow fewer sessions than profile.workoutDaysPerWeek (e.g. adjust_schedule). */
+  allowShrunkSchedule?: boolean;
+  /** Skip the baseline sessionSetRange check (e.g. increase_volume / reduce_volume). */
+  allowVolumeOutsideRange?: boolean;
+};
+
 /** Every training rule a plan must meet, as human-readable violations. Empty means the plan passes. */
-export function checkPlan(profile: Profile, plan: Plan): string[] {
+export function checkPlan(profile: Profile, plan: Plan, options: CheckPlanOptions = {}): string[] {
   const violations: string[] = [];
   const sessions = Array.isArray(plan?.sessions) ? plan.sessions : [];
 
-  if (sessions.length !== profile.workoutDaysPerWeek) {
+  if (options.allowShrunkSchedule) {
+    if (sessions.length < 1 || sessions.length > profile.workoutDaysPerWeek) {
+      violations.push(`plan has ${sessions.length} sessions, expected 1-${profile.workoutDaysPerWeek}`);
+    }
+  } else if (sessions.length !== profile.workoutDaysPerWeek) {
     violations.push(`plan has ${sessions.length} sessions, expected ${profile.workoutDaysPerWeek}`);
   }
 
@@ -86,12 +97,21 @@ export function checkPlan(profile: Profile, plan: Plan): string[] {
       }
     }
 
-    if (totalSets < minSets || totalSets > maxSets) {
+    if (!options.allowVolumeOutsideRange && (totalSets < minSets || totalSets > maxSets)) {
       violations.push(`${label}: ${totalSets} total sets, allowed ${minSets}-${maxSets}`);
     }
   });
 
   return violations;
+}
+
+/** Validate a revised plan returned by POST /workouts/review against the contract for `action`. */
+export function checkRevisedPlan(profile: Profile, action: Action, plan: Plan): string[] {
+  if (action === "keep_plan") return [];
+  return checkPlan(profile, plan, {
+    allowShrunkSchedule: action === "adjust_schedule",
+    allowVolumeOutsideRange: action === "increase_volume" || action === "reduce_volume",
+  });
 }
 
 export type PlanSource = "ai" | "fallback" | "error";
@@ -149,7 +169,7 @@ export function summarize(
   const passing = answered.filter((sample) => sample.violations.length === 0);
   const aiPassing = aiPlans.filter((sample) => sample.violations.length === 0);
   const latencies = answered.map((sample) => Math.round(sample.latencyMs));
-  const matched = reviews.filter((sample) => sample.action === sample.expected);
+  const matched = reviews.filter((sample) => sample.error === undefined && sample.action === sample.expected);
 
   return {
     plans: plans.length,
