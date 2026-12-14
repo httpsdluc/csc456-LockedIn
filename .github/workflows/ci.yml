@@ -5,7 +5,31 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
+  heartbeat-reporter-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node --test e2e/scripts/heartbeat-summary.test.mjs scripts/metrics/heartbeat-latency.test.mjs
+
+  coverage-reporter-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Test coverage comment reporting
+        run: node --test .github/scripts/post-coverage.test.cjs
+      - name: Test integration pass-rate reporting
+        run: node --test api/scripts/integration-pass-rate.test.mjs
+
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -26,7 +50,19 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.check.outputs.exists == 'true'
         with:
-          node-version: 20
+          node-version: ${{ matrix.package == 'web' && 24 || 20 }}
+
+      # The API's Postgres store is tested against a real database. pg_stat_statements
+      # is preloaded so the slowest-queries step below has data (metric xiv).
+      - name: Start Postgres
+        if: matrix.package == 'api'
+        run: |
+          docker run -d --name pg -p 5432:5432 \
+            -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=lockedin_test \
+            postgres:16 -c shared_preload_libraries=pg_stat_statements
+          # The image's first-run setup uses a socket-only server, so TCP answering means the real one is up.
+          for i in $(seq 1 60); do docker exec pg pg_isready -h 127.0.0.1 -U postgres && break; sleep 1; done
+          echo "TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/lockedin_test" >> "$GITHUB_ENV"
 
       - name: Install
         if: steps.check.outputs.exists == 'true'
@@ -37,8 +73,40 @@ jobs:
         run: npm run lint --if-present
 
       - name: Test
+        id: tests
         if: steps.check.outputs.exists == 'true'
         run: npm test --if-present
+
+      - name: Integration test pass rate
+        if: always() && matrix.package == 'api'
+        env:
+          API_TEST_OUTCOME: ${{ steps.tests.outcome }}
+        run: npm run integration:pass-rate
+
+      - name: Upload integration test reports
+        if: always() && matrix.package == 'api'
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-integration-results
+          path: api/test-results/
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
+
+      - name: Upload coverage summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.package }}
+          path: ${{ matrix.package }}/coverage/coverage-summary.json
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 14
+      - name: Slowest queries from the test run
+        if: matrix.package == 'api'
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+        run: npm run db:slowest -- --limit 5
 
       - name: Build
         if: steps.check.outputs.exists == 'true'
@@ -58,7 +126,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.check.outputs.exists == 'true'
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Install and build web
         if: steps.check.outputs.exists == 'true'
@@ -81,6 +149,11 @@ jobs:
         working-directory: e2e
         run: npm test
 
+      - name: Validate heartbeat against controlled responses
+        if: steps.check.outputs.exists == 'true'
+        working-directory: e2e
+        run: npm run test:heartbeat:validation
+
       - name: UI test pass rate
         if: always() && steps.check.outputs.exists == 'true'
         working-directory: e2e
@@ -94,3 +167,15 @@ jobs:
           path: |
             e2e/results/
             e2e/playwright-report/
+
+  metrics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Metrics script tests
+        run: python -m unittest discover -v scripts/metrics

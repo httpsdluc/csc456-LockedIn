@@ -1,8 +1,8 @@
 import request from "supertest";
-import { describe, expect, it } from "vitest";
-import { MemoryProfileStore, type ProfileStore } from "../src/profile-store.js";
-import type { Profile } from "../src/types.js";
-import { buildApp } from "./helpers.js";
+import { describe, expect, it, vi } from "vitest";
+import { MemoryProfileStore } from "../../src/profile-store.js";
+import type { Profile } from "../../src/types.js";
+import { buildApp } from "../helpers.js";
 
 const cut = { goal: "cut", fitnessLevel: "intermediate", dailyCalorieGoal: 2200, workoutDaysPerWeek: 4 } as const;
 
@@ -76,20 +76,65 @@ describe("PUT /profile", () => {
     expect(res.body.error).toBe("VALIDATION_ERROR");
   });
 
-  it("returns 500 without details when storage fails", async () => {
-    const broken: ProfileStore = {
-      get: async () => null,
-      save: async () => {
-        throw new Error("disk full");
-      },
-    };
-    const res = await request(buildApp({ profileStore: broken }).app).put("/profile").send(cut);
-    expect(res.status).toBe(500);
-    expect(res.body).toEqual({ error: "INTERNAL_ERROR", message: "something went wrong", requestId: expect.any(String) });
+  it("rejects partial replacements without changing the profile or daily goal", async () => {
+    const { app } = buildApp();
+    const saved = await request(app).put("/profile").send(cut).expect(200);
+    const invalid = await request(app).put("/profile").send({ dailyCalorieGoal: 3200 }).expect(400);
+    expect(invalid.body.error).toBe("VALIDATION_ERROR");
+    await request(app).get("/profile").expect(200, saved.body);
+    const summary = await request(app).get("/summary/daily").expect(200);
+    expect(summary.body.goalCalories).toBe(cut.dailyCalorieGoal);
+  });
+
+  it("rejects an oversized body before creating a profile", async () => {
+    const { app } = buildApp();
+    const res = await request(app).put("/profile").send({ ...cut, extra: "x".repeat(10 * 1024) }).expect(413);
+    expect(res.body.error).toBe("PAYLOAD_TOO_LARGE");
+    await request(app).get("/profile").expect(404);
   });
 });
 
+describe("profile storage failures", () => {
+  it.each([
+    ["GET", "/profile"],
+    ["GET", "/summary/daily"],
+    ["PUT", "/profile"],
+  ])(
+    "%s %s returns 500 without exposing storage details",
+    async (method, path) => {
+      const profileStore = new MemoryProfileStore();
+      const { app } = buildApp({ profileStore });
+      const writing = method === "PUT";
+      vi.spyOn(profileStore, writing ? "save" : "get").mockRejectedValueOnce(new Error("disk full"));
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const res = writing ? await request(app).put(path).send(cut) : await request(app).get(path);
+        expect(res.status).toBe(500);
+        // Every error carries the request's id (#26), so a 500 can be matched to its log line.
+        expect(res.body).toEqual({ error: "INTERNAL_ERROR", message: "something went wrong", requestId: expect.any(String) });
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
+});
+
 describe("GET /summary/daily with a profile", () => {
+  it("recalculates remaining calories when the goal changes between logging and deleting a meal", async () => {
+    const { app } = buildApp();
+    await request(app).put("/profile").send(cut).expect(200);
+    const meal = await request(app).post("/meals").send({ name: "Toast", mealType: "snack", calories: 150 }).expect(201);
+    const before = await request(app).get("/summary/daily").expect(200);
+    expect(before.body).toMatchObject({ calories: 1300, mealCount: 4, goalCalories: 2200, remainingCalories: 900 });
+
+    await request(app).put("/profile").send({ ...cut, dailyCalorieGoal: 1200 }).expect(200);
+    const after = await request(app).get("/summary/daily").expect(200);
+    expect(after.body).toEqual({ ...before.body, goalCalories: 1200, remainingCalories: -100 });
+
+    await request(app).delete(`/meals/${meal.body.id}`).expect(204);
+    const final = await request(app).get("/summary/daily").expect(200);
+    expect(final.body).toMatchObject({ calories: 1150, mealCount: 3, goalCalories: 1200, remainingCalories: 50 });
+  });
   it("uses the profile's dailyCalorieGoal instead of 2500", async () => {
     const { app } = buildApp();
     await request(app).put("/profile").send(cut);
@@ -108,18 +153,5 @@ describe("GET /summary/daily with a profile", () => {
   it("still uses the configured default when no profile is saved", async () => {
     const res = await request(buildApp({ goalCalories: 2000 }).app).get("/summary/daily?date=2026-10-26");
     expect(res.body).toMatchObject({ goalCalories: 2000, remainingCalories: 850 });
-  });
-});
-
-describe("MemoryProfileStore", () => {
-  it("hands out copies so callers can't change stored data", async () => {
-    const store = new MemoryProfileStore();
-    const input: Profile = { ...cut, updatedAt: "2026-11-01T12:00:00Z" };
-    const saved = await store.save(input);
-    input.dailyCalorieGoal = 1;
-    saved.dailyCalorieGoal = 2;
-    const read = await store.get();
-    read!.dailyCalorieGoal = 3;
-    expect((await store.get())?.dailyCalorieGoal).toBe(2200);
   });
 });
