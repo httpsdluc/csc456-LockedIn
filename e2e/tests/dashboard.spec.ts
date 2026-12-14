@@ -53,6 +53,29 @@ test.describe("this week", () => {
   });
 });
 
+test.describe("day history", () => {
+  test("shows an earlier day as read-only, then comes back to today", async ({ page }) => {
+    await expect(page.getByTestId("next-day")).toBeDisabled();
+
+    await page.getByTestId("previous-day").click();
+    await expect(page).toHaveURL(/\?date=2026-10-25$/);
+    await expect(page.getByTestId("selected-date")).toHaveText("Sun, Oct 25");
+    await expect(page.getByTestId("past-day-notice")).toContainText("You're viewing a past day.");
+    await expect(page.getByTestId("meal-submit")).toHaveCount(0);
+    await expect(page.getByTestId("meal-list-empty")).toBeVisible();
+
+    // A refresh keeps the day.
+    await page.reload();
+    await expect(page.getByTestId("selected-date")).toHaveText("Sun, Oct 25");
+
+    await page.getByTestId("back-to-today").click();
+    await expect(page.getByTestId("selected-date")).toHaveText("Today, Mon, Oct 26");
+    await expect(page.getByTestId("past-day-notice")).toHaveCount(0);
+    await expect(page.getByTestId("meal-item")).toHaveCount(meals.length);
+    await expect(page.getByTestId("meal-submit")).toBeVisible();
+  });
+});
+
 test.describe("today's meals", () => {
   test("lists every meal with its calories", async ({ page }) => {
     await expect(page.getByRole("heading", { level: 2, name: "Today's Meals" })).toBeVisible();

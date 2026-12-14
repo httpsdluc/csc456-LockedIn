@@ -78,6 +78,20 @@ export function isOnTrack(calories: number, mealCount: number, goalCalories: num
   return mealCount > 0 && calories >= goalCalories * 0.9 && calories <= goalCalories * 1.1;
 }
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Today's date in UTC, the same day the API uses when no ?date= is given.
+export function utcToday(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
+// A real calendar date in YYYY-MM-DD form, like the API's check in api/src/dates.ts.
+export function isValidDate(value: string | null | undefined): value is string {
+  if (!value || !DATE_RE.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
 // Shifts a YYYY-MM-DD date by whole days, in UTC like the API.
 export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
@@ -139,15 +153,18 @@ export async function request<T>(
   return (await res.json()) as T;
 }
 
-export function fetchMeals(baseUrl: string): Promise<Meal[]> {
-  return request<Meal[]>(baseUrl, "/meals");
+const dateQuery = (date?: string | null) => (date ? `?date=${encodeURIComponent(date)}` : "");
+
+// Without a date the API returns today (UTC).
+export function fetchMeals(baseUrl: string, date?: string | null): Promise<Meal[]> {
+  return request<Meal[]>(baseUrl, `/meals${dateQuery(date)}`);
 }
 
-export function fetchDailySummary(baseUrl: string): Promise<DailySummary> {
-  return request<DailySummary>(baseUrl, "/summary/daily");
+export function fetchDailySummary(baseUrl: string, date?: string | null): Promise<DailySummary> {
+  return request<DailySummary>(baseUrl, `/summary/daily${dateQuery(date)}`);
 }
 
-export function fetchWeeklySummary(baseUrl: string, end?: string): Promise<WeeklySummary> {
+export function fetchWeeklySummary(baseUrl: string, end?: string | null): Promise<WeeklySummary> {
   const query = end ? `?end=${encodeURIComponent(end)}` : "";
   return request<WeeklySummary>(baseUrl, `/summary/weekly${query}`);
 }

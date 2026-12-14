@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import MealForm from "./MealForm";
 import WeeklyTrend from "./WeeklyTrend";
@@ -18,8 +18,11 @@ import {
   fetchDailySummary,
   fetchMeals,
   fetchWeeklySummary,
+  addDays,
   getApiUrl,
+  isValidDate,
   summarize,
+  utcToday,
   weekEndingWith,
   type NewMeal,
   type WeeklySummary,
@@ -48,6 +51,42 @@ const MEAL_TYPE_STYLE: Record<MealType, string> = {
   dinner: "bg-[#2D2766] text-[#C7BEFF]",
   snack: "bg-[#3D1A26] text-[#FF9DB0]",
 };
+
+// "Sat, Dec 12", in UTC like the API's days.
+const dayLabel = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+const formatDay = (date: string) => dayLabel.format(new Date(`${date}T00:00:00Z`));
+
+// The viewed day lives in the URL (?date=YYYY-MM-DD), so a refresh keeps it.
+// No ?date= means today. The server has no URL, so it always renders today.
+const DATE_CHANGE = "lockedin:datechange";
+
+function readDateParam(): string | null {
+  const value = new URLSearchParams(window.location.search).get("date");
+  return isValidDate(value) ? value : null;
+}
+
+// Back and forward buttons fire popstate; our own changes fire DATE_CHANGE.
+function subscribeToDate(onChange: () => void) {
+  window.addEventListener("popstate", onChange);
+  window.addEventListener(DATE_CHANGE, onChange);
+  return () => {
+    window.removeEventListener("popstate", onChange);
+    window.removeEventListener(DATE_CHANGE, onChange);
+  };
+}
+
+function writeDateParam(date: string | null) {
+  const url = new URL(window.location.href);
+  if (date) url.searchParams.set("date", date);
+  else url.searchParams.delete("date");
+  window.history.pushState(null, "", url);
+  window.dispatchEvent(new Event(DATE_CHANGE));
+}
 
 const RING_RADIUS = 52;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
@@ -94,20 +133,36 @@ export default function Dashboard() {
   const [weekError, setWeekError] = useState<string | null>(null);
   // Bumped after every successful refresh, so the week reloads with the meals.
   const [weekVersion, setWeekVersion] = useState(0);
+  // The day being viewed: null is today.
+  const selectedDate = useSyncExternalStore(subscribeToDate, readDateParam, () => null);
+  const loadedOnce = useRef(false);
 
+  // Each refresh gets a number. When several overlap (say, two quick deletes),
+  // only the newest one updates the page, so an older, slower response can't
+  // overwrite newer data.
+  const latestRefresh = useRef(0);
+
+  // Loads the viewed day: on first load, and again whenever the day changes.
   useEffect(() => {
     if (!apiUrl) return;
 
     let cancelled = false;
-    Promise.all([fetchMeals(apiUrl), fetchDailySummary(apiUrl)])
+    const loadId = ++latestRefresh.current;
+    Promise.all([fetchMeals(apiUrl, selectedDate), fetchDailySummary(apiUrl, selectedDate)])
       .then(([loadedMeals, loadedSummary]) => {
-        if (cancelled) return;
+        if (cancelled || loadId !== latestRefresh.current) return;
+        loadedOnce.current = true;
         setMeals(loadedMeals);
         setLiveSummary(loadedSummary);
+        setActionError(null);
         setMode("live");
       })
       .catch(() => {
-        if (cancelled) return;
+        if (cancelled || loadId !== latestRefresh.current) return;
+        if (loadedOnce.current) {
+          setActionError("Could not load that day. Try again.");
+          return;
+        }
         setMeals(sampleMeals);
         setMode("offline");
       });
@@ -115,14 +170,15 @@ export default function Dashboard() {
     return () => {
       cancelled = true;
     };
-  }, [apiUrl]);
+  }, [apiUrl, selectedDate]);
 
   // The week loads on its own: if it fails, the rest of the dashboard still works.
+  // It ends on the viewed day.
   useEffect(() => {
     if (mode !== "live" || !apiUrl) return;
 
     let cancelled = false;
-    fetchWeeklySummary(apiUrl)
+    fetchWeeklySummary(apiUrl, selectedDate)
       .then((week) => {
         if (cancelled) return;
         setLiveWeek(week);
@@ -136,13 +192,9 @@ export default function Dashboard() {
     return () => {
       cancelled = true;
     };
-  }, [mode, apiUrl, weekVersion]);
+  }, [mode, apiUrl, weekVersion, selectedDate]);
 
-  // Each refresh gets a number. When several overlap (say, two quick deletes),
-  // only the newest one updates the page, so an older, slower response can't
-  // overwrite newer data.
-  const latestRefresh = useRef(0);
-
+  // Adding and deleting only happen on today, so a refresh always reloads today.
   async function refresh(url: string) {
     const refreshId = ++latestRefresh.current;
     let loaded;
@@ -211,7 +263,18 @@ export default function Dashboard() {
     );
   }
 
-  const summary = liveSummary ?? summarize(meals, sampleSummary.date);
+  // In demo and offline mode the sample meals are "today", on the sample date.
+  const today = mode === "live" ? utcToday() : sampleSummary.date;
+  const viewDate = selectedDate && selectedDate < today ? selectedDate : today;
+  const isToday = viewDate === today;
+
+  function goToDay(date: string) {
+    writeDateParam(date >= today ? null : date);
+  }
+
+  // Sample meals only exist on the sample date, so earlier days are empty.
+  const shownMeals = mode === "live" || isToday ? meals : [];
+  const summary = liveSummary ?? summarize(shownMeals, viewDate);
   // The goal from the user's profile wins over the API's hardcoded 2500.
   const goalCalories = savedProfile?.dailyCalorieGoal ?? summary.goalCalories;
   const remainingCalories = goalCalories - summary.calories;
@@ -244,6 +307,51 @@ export default function Dashboard() {
         >
           Could not reach the server, so you are seeing sample meals. Changes
           are not saved.
+        </p>
+      )}
+
+      {/* Day picker: today, or any earlier day (read-only) */}
+      <nav aria-label="Choose a day" className="mb-4 flex items-center justify-between gap-3">
+        <button
+          type="button"
+          data-testid="previous-day"
+          onClick={() => goToDay(addDays(viewDate, -1))}
+          className="rounded-xl px-3 py-2 text-sm font-medium text-[#F1F0FA] ring-1 ring-[#2E2B57] hover:bg-[#2E2B57] focus-visible:outline-2 focus-visible:outline-[#8B7CFF] disabled:cursor-not-allowed disabled:text-[#6E6B94] disabled:hover:bg-transparent"
+        >
+          <span aria-hidden="true">‹ </span>Previous day
+        </button>
+        <div className="text-center">
+          <p data-testid="selected-date" className="font-semibold [font-family:var(--font-display)]">
+            {isToday ? `Today, ${formatDay(viewDate)}` : formatDay(viewDate)}
+          </p>
+          {!isToday && (
+            <button
+              type="button"
+              data-testid="back-to-today"
+              onClick={() => goToDay(today)}
+              className="text-xs text-[#8B7CFF] underline hover:text-[#A397FF]"
+            >
+              Back to today
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          data-testid="next-day"
+          onClick={() => goToDay(addDays(viewDate, 1))}
+          disabled={isToday}
+          className="rounded-xl px-3 py-2 text-sm font-medium text-[#F1F0FA] ring-1 ring-[#2E2B57] hover:bg-[#2E2B57] focus-visible:outline-2 focus-visible:outline-[#8B7CFF] disabled:cursor-not-allowed disabled:text-[#6E6B94] disabled:hover:bg-transparent"
+        >
+          Next day<span aria-hidden="true"> ›</span>
+        </button>
+      </nav>
+
+      {!isToday && (
+        <p
+          data-testid="past-day-notice"
+          className="mb-4 rounded-xl bg-[#2E2B57] px-4 py-3 text-sm text-[#F1F0FA]"
+        >
+          You&apos;re viewing a past day. Meals can only be added or deleted today.
         </p>
       )}
 
@@ -348,8 +456,13 @@ export default function Dashboard() {
 
       <WeeklyTrend week={week} error={mode === "live" ? weekError : null} />
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-start">
-        {/* Log a Meal */}
+      <div
+        className={`grid gap-6 lg:items-start ${
+          isToday ? "lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]" : ""
+        }`}
+      >
+        {/* Log a Meal: today only */}
+        {isToday && (
         <section
           aria-labelledby="log-heading"
           className="rounded-[28px] bg-[#1B1A36] p-6 ring-1 ring-[#2E2B57] sm:p-8"
@@ -362,6 +475,7 @@ export default function Dashboard() {
           </h2>
           <MealForm onSubmit={handleAdd} />
         </section>
+        )}
 
         {/* Today's Meals */}
         <section
@@ -373,10 +487,10 @@ export default function Dashboard() {
               id="meals-heading"
               className="text-xl font-semibold [font-family:var(--font-display)]"
             >
-              Today&apos;s Meals
+              {isToday ? "Today's Meals" : `Meals on ${formatDay(viewDate)}`}
             </h2>
             <span className="text-sm text-[#A9A7C9]">
-              {meals.length} {meals.length === 1 ? "meal" : "meals"}
+              {shownMeals.length} {shownMeals.length === 1 ? "meal" : "meals"}
             </span>
           </div>
 
@@ -390,13 +504,15 @@ export default function Dashboard() {
             </p>
           )}
 
-          {meals.length === 0 ? (
+          {shownMeals.length === 0 ? (
             <p data-testid="meal-list-empty" className="py-8 text-center text-[#A9A7C9]">
-              No meals logged yet today. Add one with the form to start your day&apos;s total.
+              {isToday
+                ? "No meals logged yet today. Add one with the form to start your day's total."
+                : "No meals were logged on this day."}
             </p>
           ) : (
             <ul className="divide-y divide-[#2E2B57]" data-testid="meal-list">
-              {meals.map((meal) => (
+              {shownMeals.map((meal) => (
                 <li
                   key={meal.id}
                   data-testid="meal-item"
@@ -413,6 +529,7 @@ export default function Dashboard() {
 
                   <div className="flex shrink-0 items-center gap-3">
                     <p className="font-semibold tabular-nums">{meal.calories} kcal</p>
+                    {isToday && (
                     <button
                       type="button"
                       aria-label={`Delete ${meal.name}`}
@@ -421,6 +538,7 @@ export default function Dashboard() {
                     >
                       Delete
                     </button>
+                    )}
                   </div>
                 </li>
               ))}

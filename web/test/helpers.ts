@@ -35,15 +35,20 @@ export function installFakeApi(initialMeals: Meal[], options: FakeApiOptions = {
   let nextId = 100;
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
+    const full = new URL(String(input));
+    const url = `${full.origin}${full.pathname}`;
     const method = init?.method ?? "GET";
+    // ?date= picks one day (by eatenAt); without it the fake API returns every meal as "today".
+    const date = full.searchParams.get("date");
+    const mealsFor = () =>
+      date ? serverMeals.filter((meal) => meal.eatenAt.slice(0, 10) === date) : serverMeals;
 
     if (url === `${API_URL}/meals` && method === "GET") {
-      return jsonResponse(serverMeals);
+      return jsonResponse(mealsFor());
     }
 
     if (url === `${API_URL}/summary/daily` && method === "GET") {
-      return jsonResponse(summarize(serverMeals, "2026-11-07", options.goalCalories));
+      return jsonResponse(summarize(mealsFor(), date ?? "2026-11-07", options.goalCalories));
     }
 
     if (url === `${API_URL}/summary/weekly` && method === "GET") {
@@ -51,7 +56,9 @@ export function installFakeApi(initialMeals: Meal[], options: FakeApiOptions = {
         return jsonResponse(options.weeklyError.body, options.weeklyError.status);
       }
       const goal = options.goalCalories ?? 2500;
-      return jsonResponse(weekEndingWith(summarize(serverMeals, "2026-11-07", goal), goal));
+      const end = full.searchParams.get("end") ?? "2026-11-07";
+      const endMeals = serverMeals.filter((meal) => meal.eatenAt.slice(0, 10) === end);
+      return jsonResponse(weekEndingWith(summarize(endMeals, end, goal), goal));
     }
 
     if (url === `${API_URL}/meals` && method === "POST") {
