@@ -9,6 +9,15 @@ permissions:
   contents: read
 
 jobs:
+  heartbeat-reporter-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node --test e2e/scripts/heartbeat-summary.test.mjs scripts/metrics/heartbeat-latency.test.mjs
+
   coverage-reporter-tests:
     runs-on: ubuntu-latest
     steps:
@@ -140,6 +149,11 @@ jobs:
         working-directory: e2e
         run: npm test
 
+      - name: Validate heartbeat against controlled responses
+        if: steps.check.outputs.exists == 'true'
+        working-directory: e2e
+        run: npm run test:heartbeat:validation
+
       - name: UI test pass rate
         if: always() && steps.check.outputs.exists == 'true'
         working-directory: e2e
@@ -153,3 +167,15 @@ jobs:
           path: |
             e2e/results/
             e2e/playwright-report/
+
+  metrics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Metrics script tests
+        run: python -m unittest discover -v scripts/metrics

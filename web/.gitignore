@@ -18,6 +18,7 @@
 /.next-api/
 /.next-workouts/
 /out/
+/.next-api/
 
 # production
 /build
