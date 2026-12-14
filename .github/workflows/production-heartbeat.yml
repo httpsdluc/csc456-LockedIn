@@ -3,7 +3,7 @@ name: Production heartbeat
 on:
   schedule:
     # Twice an hour, offset from the busiest minute. GitHub schedules use UTC.
-    - cron: '17,47 * * * *'
+    - cron: '13,43 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -21,7 +21,7 @@ jobs:
     outputs:
       status: ${{ steps.summary.outputs.status }}
       latency: ${{ steps.summary.outputs.latency }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
