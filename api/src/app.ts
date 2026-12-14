@@ -5,6 +5,7 @@ import { createJsonLogger, describeError, type Logger } from "./logger.js";
 import { MemoryProfileStore, type ProfileStore } from "./profile-store.js";
 import { requestIdOf, requestLog } from "./request-log.js";
 import type { MealStore } from "./store.js";
+import type { Meal } from "./types.js";
 import { validateNewMeal, validateProfile } from "./validation.js";
 
 export interface AppOptions {
@@ -31,6 +32,34 @@ function sendError(res: Response, status: number, error: ErrorCode, message: str
 
 function roundToTenth(value: number): number {
   return Math.round(value * 10) / 10;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEK_DAYS = 7;
+/** A day is on track when calories land within this share of the goal (see CONTRACT.md). */
+const ON_TRACK_LOW = 0.9;
+const ON_TRACK_HIGH = 1.1;
+
+function sumMeals(meals: Meal[]) {
+  const totals = meals.reduce(
+    (sum, meal) => ({
+      calories: sum.calories + meal.calories,
+      proteinG: sum.proteinG + meal.proteinG,
+      carbsG: sum.carbsG + meal.carbsG,
+      fatG: sum.fatG + meal.fatG,
+    }),
+    { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 },
+  );
+  return {
+    calories: totals.calories,
+    proteinG: roundToTenth(totals.proteinG),
+    carbsG: roundToTenth(totals.carbsG),
+    fatG: roundToTenth(totals.fatG),
+  };
+}
+
+function isOnTrack(calories: number, mealCount: number, goal: number): boolean {
+  return mealCount > 0 && calories >= goal * ON_TRACK_LOW && calories <= goal * ON_TRACK_HIGH;
 }
 
 export function createApp({
@@ -104,26 +133,45 @@ export function createApp({
 
     const [meals, profile] = await Promise.all([store.listBetween(day.start, day.end), profileStore.get()]);
     const goal = profile?.dailyCalorieGoal ?? goalCalories;
-    const totals = meals.reduce(
-      (sum, meal) => ({
-        calories: sum.calories + meal.calories,
-        proteinG: sum.proteinG + meal.proteinG,
-        carbsG: sum.carbsG + meal.carbsG,
-        fatG: sum.fatG + meal.fatG,
-      }),
-      { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 },
-    );
+    const totals = sumMeals(meals);
 
     res.json({
       date: day.date,
-      calories: totals.calories,
-      proteinG: roundToTenth(totals.proteinG),
-      carbsG: roundToTenth(totals.carbsG),
-      fatG: roundToTenth(totals.fatG),
+      ...totals,
       goalCalories: goal,
       // Goes negative when the user is over their goal. The web app can show "over by X".
       remainingCalories: goal - totals.calories,
       mealCount: meals.length,
+    });
+  });
+
+  app.get("/summary/weekly", async (req, res) => {
+    const last = parseDay(req.query.end, now());
+    if (!last) return sendError(res, 400, "VALIDATION_ERROR", "end must be a real date in YYYY-MM-DD format");
+
+    const first = new Date(last.start.getTime() - (WEEK_DAYS - 1) * DAY_MS);
+    const [meals, profile] = await Promise.all([store.listBetween(first, last.end), profileStore.get()]);
+    const goal = profile?.dailyCalorieGoal ?? goalCalories;
+
+    // One query for the week, then group by UTC day (same day boundaries as /summary/daily).
+    const byDay = new Map<string, Meal[]>();
+    for (const meal of meals) {
+      const date = new Date(meal.eatenAt).toISOString().slice(0, 10);
+      byDay.set(date, [...(byDay.get(date) ?? []), meal]);
+    }
+
+    const days = Array.from({ length: WEEK_DAYS }, (_, i) => {
+      const date = new Date(first.getTime() + i * DAY_MS).toISOString().slice(0, 10);
+      const dayMeals = byDay.get(date) ?? [];
+      const totals = sumMeals(dayMeals);
+      return { date, ...totals, mealCount: dayMeals.length, onTrack: isOnTrack(totals.calories, dayMeals.length, goal) };
+    });
+
+    res.json({
+      end: last.date,
+      goalCalories: goal,
+      daysOnTrack: days.filter((day) => day.onTrack).length,
+      days,
     });
   });
 
