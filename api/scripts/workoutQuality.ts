@@ -22,6 +22,20 @@ export type Session = { title: string; exercises: Exercise[] };
 export type Plan = { sessions: Session[] };
 export type CheckIn = { week: string; session: number; result: CheckInResult };
 
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Check the response shape before running the training rules. */
+export function isPlan(value: unknown): value is Plan & { source?: unknown } {
+  return isRecord(value) && Array.isArray(value.sessions) && value.sessions.every((session) =>
+    isRecord(session) && typeof session.title === "string" && Array.isArray(session.exercises) &&
+    session.exercises.every((exercise: unknown) =>
+      isRecord(exercise) && typeof exercise.name === "string" &&
+      typeof exercise.sets === "number" && typeof exercise.target === "string"),
+  );
+}
+
 const goals: readonly Goal[] = ["cut", "maintain", "bulk"];
 const levels: readonly FitnessLevel[] = ["beginner", "intermediate", "advanced"];
 const equipmentOptions: readonly Equipment[] = ["bodyweight", "dumbbells", "gym"];
@@ -48,12 +62,23 @@ export function sessionSetRange(profile: Profile): readonly [number, number] {
 /** "10-12 reps" and "10–12 reps" both parse; anything without a rep count is a time target. */
 const repPattern = /(\d+)(?:\s*[–-]\s*(\d+))?\s*reps?\b/i;
 
+export type CheckPlanOptions = {
+  /** Allow fewer sessions than profile.workoutDaysPerWeek (e.g. adjust_schedule). */
+  allowShrunkSchedule?: boolean;
+  /** Skip the baseline sessionSetRange check (e.g. increase_volume / reduce_volume). */
+  allowVolumeOutsideRange?: boolean;
+};
+
 /** Every training rule a plan must meet, as human-readable violations. Empty means the plan passes. */
-export function checkPlan(profile: Profile, plan: Plan): string[] {
+export function checkPlan(profile: Profile, plan: Plan, options: CheckPlanOptions = {}): string[] {
   const violations: string[] = [];
   const sessions = Array.isArray(plan?.sessions) ? plan.sessions : [];
 
-  if (sessions.length !== profile.workoutDaysPerWeek) {
+  if (options.allowShrunkSchedule) {
+    if (sessions.length < 1 || sessions.length > profile.workoutDaysPerWeek) {
+      violations.push(`plan has ${sessions.length} sessions, expected 1-${profile.workoutDaysPerWeek}`);
+    }
+  } else if (sessions.length !== profile.workoutDaysPerWeek) {
     violations.push(`plan has ${sessions.length} sessions, expected ${profile.workoutDaysPerWeek}`);
   }
 
@@ -86,11 +111,33 @@ export function checkPlan(profile: Profile, plan: Plan): string[] {
       }
     }
 
-    if (totalSets < minSets || totalSets > maxSets) {
+    if (!options.allowVolumeOutsideRange && (totalSets < minSets || totalSets > maxSets)) {
       violations.push(`${label}: ${totalSets} total sets, allowed ${minSets}-${maxSets}`);
     }
   });
 
+  return violations;
+}
+
+/** Validate a revised plan returned by POST /workouts/review against the contract for `action`. */
+export function checkRevisedPlan(profile: Profile, action: Action, plan: Plan, original: Plan): string[] {
+  if (action === "keep_plan") return [];
+  const violations = checkPlan(profile, plan, {
+    allowShrunkSchedule: action === "adjust_schedule",
+    allowVolumeOutsideRange: action === "increase_volume" || action === "reduce_volume",
+  });
+  if (action === "increase_volume" || action === "reduce_volume") {
+    const totalSets = (candidate: Plan) => candidate.sessions.reduce(
+      (sum, session) => session.exercises.reduce((total, exercise) => total + exercise.sets, sum), 0,
+    );
+    const delta = totalSets(plan) - totalSets(original);
+    if (action === "increase_volume" && (delta < 1 || delta > 2)) {
+      violations.push(`increase_volume changed total sets by ${delta}, expected +1 or +2`);
+    }
+    if (action === "reduce_volume" && delta >= 0) {
+      violations.push(`reduce_volume changed total sets by ${delta}, expected a decrease`);
+    }
+  }
   return violations;
 }
 
@@ -149,7 +196,7 @@ export function summarize(
   const passing = answered.filter((sample) => sample.violations.length === 0);
   const aiPassing = aiPlans.filter((sample) => sample.violations.length === 0);
   const latencies = answered.map((sample) => Math.round(sample.latencyMs));
-  const matched = reviews.filter((sample) => sample.action === sample.expected);
+  const matched = reviews.filter((sample) => sample.error === undefined && sample.action === sample.expected);
 
   return {
     plans: plans.length,

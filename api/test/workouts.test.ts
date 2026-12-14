@@ -275,6 +275,9 @@ describe("workout review", () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ action: "increase_volume", plan: revised });
     expect(fetch).toHaveBeenCalledTimes(3);
+    const retry = JSON.parse(String(fetch.mock.calls[2]![1]?.body));
+    expect(retry.messages.at(-1).content).toContain("Previous session totals: 7, 7, 7, 6");
+    expect(retry.messages.at(-1).content).toContain("in order: 7, 7, 6, 6");
   });
 
   it("rejects the revision after two invalid plans", async () => {

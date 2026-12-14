@@ -5,6 +5,9 @@
 // The API holds its own OpenRouter key; this script never reads or needs one.
 import {
   checkPlan,
+  checkRevisedPlan,
+  isPlan,
+  isRecord,
   reviewScenarios,
   sampleProfiles,
   summarize,
@@ -25,14 +28,6 @@ const args = process.argv.slice(2);
 function flag(name: string): string | undefined {
   const index = args.indexOf(`--${name}`);
   return index >= 0 ? args[index + 1] : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isPlanBody(value: unknown): value is Plan & { source?: unknown } {
-  return isRecord(value) && Array.isArray(value.sessions);
 }
 
 function fail(message: string): never {
@@ -116,9 +111,11 @@ function markdown(summary: Summary, plans: PlanSample[], reviews: ReviewSample[]
   if (reviews.length > 0) {
     lines.push("", "## Review scenarios", "", "| Scenario | Expected | Got | Match |", "| --- | --- | --- | --- |");
     for (const review of reviews) {
-      const got = review.action ?? review.error ?? "no action";
+      const got = review.action !== null
+        ? (review.error !== undefined ? `${review.action} (${review.error})` : review.action)
+        : (review.error ?? "no action");
       lines.push(
-        `| ${cell(review.name)} | ${review.expected} | ${cell(got)} | ${review.action === review.expected ? "yes" : "no"} |`,
+        `| ${cell(review.name)} | ${review.expected} | ${cell(got)} | ${review.error === undefined && review.action === review.expected ? "yes" : "no"} |`,
       );
     }
   }
@@ -146,8 +143,9 @@ async function main(): Promise<void> {
     }
     const latencyMs = performance.now() - startedAt;
 
-    if (response.status !== 200 || !isPlanBody(response.body)) {
-      plans.push({ profile, source: "error", latencyMs, violations: [], error: `HTTP ${response.status}` });
+    if (response.status !== 200 || !isPlan(response.body)) {
+      const error = response.status !== 200 ? `HTTP ${response.status}` : "malformed plan payload";
+      plans.push({ profile, source: "error", latencyMs, violations: [], error });
       continue;
     }
 
@@ -173,13 +171,27 @@ async function main(): Promise<void> {
           }
           fail(`API not reachable at ${baseUrl}: ${error instanceof Error ? error.message : String(error)}`);
         }
+        if (response.status !== 200) {
+          reviews.push({ name: scenario.name, expected: scenario.expected, action: null, error: `HTTP ${response.status}` });
+          continue;
+        }
         const action = isRecord(response.body) && typeof response.body.action === "string"
           ? (response.body.action as Action)
           : null;
+        let error: string | undefined;
+        if (action !== null && action !== "keep_plan") {
+          const revised = isRecord(response.body) && isPlan(response.body.plan)
+            ? { sessions: response.body.plan.sessions }
+            : null;
+          const violations = revised === null
+            ? ["missing or malformed revised plan"]
+            : checkRevisedPlan(aiPlan.profile, action, revised, aiPlan.plan);
+          if (violations.length > 0) error = violations.join("; ");
+        }
         reviews.push(
-          response.status === 200
-            ? { name: scenario.name, expected: scenario.expected, action }
-            : { name: scenario.name, expected: scenario.expected, action: null, error: `HTTP ${response.status}` },
+          error !== undefined
+            ? { name: scenario.name, expected: scenario.expected, action, error }
+            : { name: scenario.name, expected: scenario.expected, action },
         );
       }
     }

@@ -300,6 +300,13 @@ export function createWorkoutRouter(apiKey: string | undefined, now: () => Date)
       } catch {
         plan = null;
       }
+      if (attempt + 1 < attempts && rules.sessionSets && (!plan || !followsRules(plan, rules))) {
+        const previous = plan ? "Previous session totals: " + plan.sessions.map(sessionSetsOf).join(", ") : "Previous plan was malformed";
+        messages.push({
+          role: "user",
+          content: previous + ". Correct the plan and match these exact set totals in order: " + rules.sessionSets.join(", "),
+        });
+      }
       if (plan && !followsRules(plan, rules)) plan = null;
 
       if (plan && revision) {

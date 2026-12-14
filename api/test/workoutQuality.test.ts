@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   checkPlan,
+  checkRevisedPlan,
+  isPlan,
   percentile,
   reviewScenarios,
   sampleProfiles,
@@ -185,5 +187,76 @@ describe("sampleProfiles", () => {
     expect(profiles.map((profile) => profile.goal)).toEqual(["cut", "maintain", "bulk", "cut", "maintain", "bulk"]);
     expect(profiles.map((profile) => profile.workoutDaysPerWeek)).toEqual([2, 3, 4, 5, 2, 3]);
     expect(profiles[3]!.fitnessLevel).toBe("intermediate");
+  });
+});
+
+describe("checkRevisedPlan", () => {
+  const original = plan([["12 reps", 2], ["12 reps", 2]]);
+
+  it("checks the change across the whole week even when only one session changes", () => {
+    const revised = structuredClone(original);
+    const first = revised.sessions[0]!.exercises[0]!;
+    first.sets = 3;
+    expect(checkRevisedPlan(beginnerCut, "increase_volume", revised, original)).toEqual([]);
+    first.sets = 1;
+    expect(checkRevisedPlan(beginnerCut, "reduce_volume", revised, original)).toEqual([]);
+  });
+
+  it("allows two extra sets across the week above the baseline range", () => {
+    const baseline = plan([["12 reps", 4], ["12 reps", 4], ["12 reps", 2]]);
+    const revised = plan([["12 reps", 4], ["12 reps", 4], ["12 reps", 3]]);
+    expect(checkRevisedPlan(beginnerCut, "increase_volume", revised, baseline)).toEqual([]);
+  });
+
+  it("rejects reversed, unchanged and excessive volume changes", () => {
+    const less = plan([["12 reps", 3]]);
+    const more = plan([["12 reps", 3], ["12 reps", 3]]);
+    for (const revised of [less, original, more]) {
+      expect(checkRevisedPlan(beginnerCut, "increase_volume", revised, original))
+        .toContainEqual(expect.stringContaining("expected +1 or +2"));
+    }
+    for (const revised of [original, more]) {
+      expect(checkRevisedPlan(beginnerCut, "reduce_volume", revised, original))
+        .toContainEqual(expect.stringContaining("expected a decrease"));
+    }
+  });
+
+  it("still flags invalid exercise sets or rep targets on volume revisions", () => {
+    const badExerciseSets = plan([["12 reps", 5]]);
+    expect(checkRevisedPlan(beginnerCut, "increase_volume", badExerciseSets, original)).toEqual([
+      'session 1: "Exercise 1" has 5 sets, allowed 1-4',
+      'session 2: "Exercise 1" has 5 sets, allowed 1-4',
+    ]);
+  });
+
+  it("allows adjust_schedule to shrink sessions but rejects empty or expanded schedules", () => {
+    const shrunk = plan([["12 reps", 3], ["12 reps", 3]], 1);
+    expect(checkRevisedPlan(beginnerCut, "adjust_schedule", shrunk, original)).toEqual([]);
+
+    const empty: Plan = { sessions: [] };
+    expect(checkRevisedPlan(beginnerCut, "adjust_schedule", empty, original)).toEqual([
+      "plan has 0 sessions, expected 1-2",
+    ]);
+
+    const expanded = plan([["12 reps", 3], ["12 reps", 3]], 3);
+    expect(checkRevisedPlan(beginnerCut, "adjust_schedule", expanded, original)).toEqual([
+      "plan has 3 sessions, expected 1-2",
+    ]);
+  });
+});
+
+describe("isPlan", () => {
+  it.each([
+    null,
+    4,
+    "plan",
+    {},
+    { sessions: null },
+    { sessions: [null] },
+    { sessions: [{ title: "Day 1", exercises: null }] },
+    { sessions: [{ title: "Day 1", exercises: [null] }] },
+    { sessions: [{ title: "Day 1", exercises: [{ name: "A", sets: "2", target: "12 reps" }] }] },
+  ])("rejects malformed payload %j", (candidate) => {
+    expect(isPlan(candidate)).toBe(false);
   });
 });
