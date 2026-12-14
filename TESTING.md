@@ -123,3 +123,41 @@ test step outcome to catch runner and coverage errors that Vitest JSON alone
 may not reflect. Locally, always check the test command's exit code as well as
 the reporting command. A 100% integration pass rate does not override a unit-test,
 coverage, or build failure elsewhere in the API job.
+
+## Accessibility and Lighthouse
+
+### axe checks (`e2e/tests/a11y.spec.ts`)
+
+Runs [axe](https://github.com/dequelabs/axe-core) through `@axe-core/playwright` on the dashboard,
+profile, workouts and 404 pages, on desktop and mobile, against WCAG 2.0, 2.1 and 2.2 A and AA rules.
+Any serious or critical violation fails the test. Every page's full axe result is attached to the
+Playwright report, so minor and moderate findings are still visible.
+
+```bash
+cd e2e && npx playwright test tests/a11y.spec.ts
+```
+
+Dec 14, 2026, on `main` at `26ceaf2`: 8 of 8 pass, with no violations at any impact level.
+
+### Lighthouse scores
+
+Lighthouse 12.8.2 on the live site (https://lockedin-sage.vercel.app), Dec 14, 2026, on `main` at `26ceaf2`.
+Mobile uses Lighthouse's default throttled phone; desktop uses `--preset=desktop`.
+
+| Page | Device | Performance | Accessibility | Best practices | SEO |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `/` | Mobile | 99 | 100 | 100 | 100 |
+| `/` | Desktop | 100 | 100 | 100 | 100 |
+| `/profile` | Mobile | 99 | 100 | 100 | 100 |
+| `/profile` | Desktop | 100 | 100 | 100 | 100 |
+| `/workouts` | Mobile | 99 | 100 | 100 | 100 |
+| `/workouts` | Desktop | 100 | 100 | 100 | 100 |
+
+To rerun one page:
+
+```bash
+npx lighthouse@12 https://lockedin-sage.vercel.app/ --only-categories=performance,accessibility,best-practices,seo --view
+npx lighthouse@12 https://lockedin-sage.vercel.app/ --preset=desktop --only-categories=performance,accessibility,best-practices,seo --view
+```
+
+Scores move a few points between runs, mostly performance, so record the date and commit with each set.
