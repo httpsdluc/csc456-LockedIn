@@ -5,7 +5,7 @@ Change this file in its own PR before changing the code on either side.
 
 Sprint 1 covers meal and calorie logging for a single demo user (no login yet).
 Sprint 3 adds the user profile (goal, fitness level, daily calorie goal, workout days)
-for that same demo user. AI workout plans come in a later sprint.
+for that same demo user. Adaptive workout plans are described at the end of this file.
 
 ## Errors
 
@@ -21,6 +21,8 @@ Every error response has the same shape, whatever the route:
 | `NOT_FOUND` | 404 | No such meal, no saved profile, or no such route |
 | `PAYLOAD_TOO_LARGE` | 413 | Body over 10 kB |
 | `INTERNAL_ERROR` | 500 | Anything else. The message is always `something went wrong`; details go to the server log only |
+| `UPSTREAM_ERROR` | 502 | The workout plan provider failed or returned an invalid plan |
+| `UNAVAILABLE` | 503 | Workout plans aren't configured on this server |
 
 `requestId` is also sent back in the `X-Request-Id` header on every response, errors or not.
 A client may send its own `X-Request-Id` (letters, digits, `-` and `_`, up to 64 characters);
@@ -166,3 +168,71 @@ Keep these two files identical. The daily summary example above is the total of 
 
 - `api/src/fixtures/meals.json`
 - `web/lib/fixtures.ts`
+
+## Adaptive workout plans (SCRUM-6)
+
+The browser supplies the saved fitness profile and keeps its active plan and
+check-ins in local storage, scoped to that browser. The API does not persist
+this data. These endpoints use server-side OpenRouter credentials. DeepSeek
+V4.1 Flash 1017 drafts plans through Mistral. Jev selects a review action from
+a fixed list using the current plan and recent check-ins.
+
+### POST /workouts/plan
+
+Request a plan with `goal` (`cut`, `maintain`, or `bulk`), `fitnessLevel`
+(`beginner`, `intermediate`, or `advanced`), `workoutDaysPerWeek` (integer
+from 1 to 7), and optional `equipment` (`bodyweight`, `dumbbells`, or
+`gym`, default `bodyweight`). Two more optional fields control the session:
+`sessionMinutes` (`20`, `30`, `45`, or `60`, default `45`) caps the exercises
+per session at 3, 4, 5, and 5 respectively, and `focus` (`balanced`,
+`upper_body`, or `lower_body`, default `balanced`) biases sessions toward
+that area while keeping at least one full-body or opposite-area session per
+week when there are 2+ workout days. A saved profile with zero workout days does
+not generate a plan.
+
+Returns 200 with `sessions` and `source`. `source` is `ai` when the model
+plan passed validation, or `fallback` when AI is not configured, the provider
+fails, or its plan is invalid; the fallback is a deterministic plan built from
+the profile's goal, level, equipment and days. `sessions` has exactly one entry per requested
+workout day, in training order. Each session has a title and one to five
+exercises. Each exercise has a name, 1 to 4 sets, and a short target such
+as "8–12 reps" or "30 seconds".
+
+The goal sets the allowed rep range: 10–20 reps for `cut`, 8–15 for
+`maintain`, and 6–12 for `bulk`. Time targets are allowed for any goal. The
+fitness level sets each session's total sets: 4–10 for `beginner`, 6–14 for
+`intermediate`, and 8–18 for `advanced`, with 2 more at both ends for `bulk`
+(at most 20). A model plan outside these limits is replaced by the fallback
+plan. The session length is enforced the same way: a session with more
+exercises than `maxExercisesPerSession` (3 for 20 minutes, 4 for 30, 5 for
+45 and 60) is invalid. A review that changes volume keeps the rep range but may move outside the
+set range.
+
+```json
+{"sessions":[{"title":"Full body","exercises":[{"name":"Bodyweight squat","sets":3,"target":"10–12 reps"},{"name":"Plank","sets":3,"target":"30 seconds"}]}],"source":"ai"}
+```
+
+### POST /workouts/review
+
+Send the same top-level profile fields, the accepted `plan` in the shape
+above, and up to 28 `checkIns` from the last four weeks. Each check-in
+contains a UTC Monday `week` (YYYY-MM-DD), a one-based `session` index in the
+accepted plan, and a `result` of `completed`, `too_easy`, `too_hard`,
+`skipped`, or `schedule_conflict`. Each week/session pair must be unique.
+
+Returns 200 with `action` and `plan`. The action is `keep_plan`,
+`adjust_schedule`, `reduce_volume`, or `increase_volume`. For
+`keep_plan`, `plan` is null. Otherwise it is a proposed replacement that
+the user can accept. The saved profile determines the maximum number of
+training days. Repeated schedule conflicts on the same session can remove
+one day, down to a minimum of one. A lower-confidence recommendation
+keeps the current plan. For `increase_volume`, the API sends the model exact
+per-session set targets (+1 set on the lowest-set sessions) and retries once
+when the returned plan is invalid. A session can hold at most 4 sets per allowed
+exercise (12 for 20 minutes, 16 for 30, 20 otherwise); if every session is
+already full, the plan is kept.
+
+Both endpoints return a 400 for invalid input. `POST /workouts/review` also
+returns 503 when workout AI is unconfigured and 502 when an upstream request or
+response fails; `POST /workouts/plan` returns the fallback plan in those cases.
+Errors use the API's standard `{error, message}` shape.

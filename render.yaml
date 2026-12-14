@@ -24,3 +24,8 @@ services:
       # Postgres connection string. Set it in the Render dashboard, never in this file.
       - key: DATABASE_URL
         sync: false
+      # Workout plans. sync: false keeps the key out of this file: Render asks for the
+      # value when the Blueprint is applied, or set it under Environment in the dashboard.
+      # Without it /workouts/plan serves the rule-based plan and /workouts/review returns 503.
+      - key: OPENROUTER_API_KEY
+        sync: false

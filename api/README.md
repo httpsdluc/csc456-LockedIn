@@ -54,6 +54,7 @@ The coverage report prints in the terminal and in the CI log for every PR. An HT
 | `SEED_FIXTURES` | `true` | Set to `false` to start with no meals. With Postgres, the sample meals are only added when the table is empty. |
 | `DATABASE_URL` | unset | Postgres connection string. When set, meals and the profile are stored in Postgres (tables from CONTRACT.md, created on startup). When unset, they live in memory. |
 | `TEST_DATABASE_URL` | unset | Postgres for `npm test`. Each run uses its own schema and drops it after. Without it the Postgres tests are skipped. CI always sets it. |
+| `OPENROUTER_API_KEY` | unset | Key for AI workout plans. Unset means `/workouts/plan` returns the rule-based plan and `/workouts/review` returns 503. Set it in your shell locally and in the Render dashboard in production. Never commit it. |
 
 ## Code layout
 

@@ -7,6 +7,7 @@ import { requestIdOf, requestLog } from "./request-log.js";
 import type { MealStore } from "./store.js";
 import type { Meal } from "./types.js";
 import { validateNewMeal, validateProfile } from "./validation.js";
+import { createWorkoutRouter } from "./workouts.js";
 
 export interface AppOptions {
   store: MealStore;
@@ -22,6 +23,7 @@ export interface AppOptions {
   now?: () => Date;
   /** Defaults to JSON lines on stdout/stderr. */
   logger?: Logger;
+  openRouterApiKey?: string;
 }
 
 type ErrorCode = "VALIDATION_ERROR" | "NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "INTERNAL_ERROR";
@@ -70,12 +72,14 @@ export function createApp({
   corsOrigin = "*",
   now = () => new Date(),
   logger = createJsonLogger(),
+  openRouterApiKey,
 }: AppOptions): Express {
   const app = express();
   app.disable("x-powered-by");
   // Before express.json() so bad JSON still gets a request id.
   app.use(requestLog(logger));
   app.use(cors({ origin: corsOrigin, exposedHeaders: ["X-Request-Id"] }));
+  app.use("/workouts", express.json({ limit: "32kb" }), createWorkoutRouter(openRouterApiKey, now));
   app.use(express.json({ limit: "10kb" }));
 
   app.get("/health", async (_req, res) => {

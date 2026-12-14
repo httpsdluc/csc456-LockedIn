@@ -18,7 +18,8 @@
     "integration:pass-rate": "node scripts/integration-pass-rate.mjs",
     "lint": "eslint .",
     "test:watch": "vitest",
-    "db:slowest": "node scripts/slowest-queries.mjs"
+    "db:slowest": "node scripts/slowest-queries.mjs",
+    "quality:workouts": "tsx scripts/workout-quality.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",
