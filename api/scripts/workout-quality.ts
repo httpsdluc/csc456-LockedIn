@@ -6,6 +6,8 @@
 import {
   checkPlan,
   checkRevisedPlan,
+  isPlan,
+  isRecord,
   reviewScenarios,
   sampleProfiles,
   summarize,
@@ -26,14 +28,6 @@ const args = process.argv.slice(2);
 function flag(name: string): string | undefined {
   const index = args.indexOf(`--${name}`);
   return index >= 0 ? args[index + 1] : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isPlanBody(value: unknown): value is Plan & { source?: unknown } {
-  return isRecord(value) && Array.isArray(value.sessions);
 }
 
 function fail(message: string): never {
@@ -149,8 +143,9 @@ async function main(): Promise<void> {
     }
     const latencyMs = performance.now() - startedAt;
 
-    if (response.status !== 200 || !isPlanBody(response.body)) {
-      plans.push({ profile, source: "error", latencyMs, violations: [], error: `HTTP ${response.status}` });
+    if (response.status !== 200 || !isPlan(response.body)) {
+      const error = response.status !== 200 ? `HTTP ${response.status}` : "malformed plan payload";
+      plans.push({ profile, source: "error", latencyMs, violations: [], error });
       continue;
     }
 
@@ -185,12 +180,12 @@ async function main(): Promise<void> {
           : null;
         let error: string | undefined;
         if (action !== null && action !== "keep_plan") {
-          const revised = isRecord(response.body) && isPlanBody(response.body.plan)
+          const revised = isRecord(response.body) && isPlan(response.body.plan)
             ? { sessions: response.body.plan.sessions }
             : null;
           const violations = revised === null
-            ? ["missing revised plan"]
-            : checkRevisedPlan(aiPlan.profile, action, revised);
+            ? ["missing or malformed revised plan"]
+            : checkRevisedPlan(aiPlan.profile, action, revised, aiPlan.plan);
           if (violations.length > 0) error = violations.join("; ");
         }
         reviews.push(

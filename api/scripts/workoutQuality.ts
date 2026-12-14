@@ -22,6 +22,20 @@ export type Session = { title: string; exercises: Exercise[] };
 export type Plan = { sessions: Session[] };
 export type CheckIn = { week: string; session: number; result: CheckInResult };
 
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Check the response shape before running the training rules. */
+export function isPlan(value: unknown): value is Plan & { source?: unknown } {
+  return isRecord(value) && Array.isArray(value.sessions) && value.sessions.every((session) =>
+    isRecord(session) && typeof session.title === "string" && Array.isArray(session.exercises) &&
+    session.exercises.every((exercise: unknown) =>
+      isRecord(exercise) && typeof exercise.name === "string" &&
+      typeof exercise.sets === "number" && typeof exercise.target === "string"),
+  );
+}
+
 const goals: readonly Goal[] = ["cut", "maintain", "bulk"];
 const levels: readonly FitnessLevel[] = ["beginner", "intermediate", "advanced"];
 const equipmentOptions: readonly Equipment[] = ["bodyweight", "dumbbells", "gym"];
@@ -106,12 +120,25 @@ export function checkPlan(profile: Profile, plan: Plan, options: CheckPlanOption
 }
 
 /** Validate a revised plan returned by POST /workouts/review against the contract for `action`. */
-export function checkRevisedPlan(profile: Profile, action: Action, plan: Plan): string[] {
+export function checkRevisedPlan(profile: Profile, action: Action, plan: Plan, original: Plan): string[] {
   if (action === "keep_plan") return [];
-  return checkPlan(profile, plan, {
+  const violations = checkPlan(profile, plan, {
     allowShrunkSchedule: action === "adjust_schedule",
     allowVolumeOutsideRange: action === "increase_volume" || action === "reduce_volume",
   });
+  if (action === "increase_volume" || action === "reduce_volume") {
+    const totalSets = (candidate: Plan) => candidate.sessions.reduce(
+      (sum, session) => session.exercises.reduce((total, exercise) => total + exercise.sets, sum), 0,
+    );
+    const delta = totalSets(plan) - totalSets(original);
+    if (action === "increase_volume" && (delta < 1 || delta > 2)) {
+      violations.push(`increase_volume changed total sets by ${delta}, expected +1 or +2`);
+    }
+    if (action === "reduce_volume" && delta >= 0) {
+      violations.push(`reduce_volume changed total sets by ${delta}, expected a decrease`);
+    }
+  }
+  return violations;
 }
 
 export type PlanSource = "ai" | "fallback" | "error";
