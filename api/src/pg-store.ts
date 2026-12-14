@@ -63,6 +63,18 @@ export function needsTls(connectionString: string): boolean {
   return !local;
 }
 
+/** Builds a pool from a connection string, e.g. DATABASE_URL. The meal and profile stores share it. */
+export function createPool(connectionString: string): pg.Pool {
+  return new pg.Pool({
+    connectionString,
+    // Encrypts but doesn't verify the certificate: see "Known limits" in the README.
+    ssl: needsTls(connectionString) ? { rejectUnauthorized: false } : undefined,
+    max: 5,
+    // Fail fast so /health reports 503 instead of hanging when the database is down.
+    connectionTimeoutMillis: 5_000,
+  });
+}
+
 /** Postgres-backed store. Same behavior as MemoryMealStore, but data survives restarts. */
 export class PgMealStore implements MealStore {
   constructor(private readonly pool: pg.Pool) {
@@ -72,18 +84,8 @@ export class PgMealStore implements MealStore {
     pool.on("error", (err) => console.error("postgres idle client error:", err.message));
   }
 
-  /** Builds a pool from a connection string, e.g. DATABASE_URL. */
   static fromUrl(connectionString: string): PgMealStore {
-    return new PgMealStore(
-      new pg.Pool({
-        connectionString,
-        // Encrypts but doesn't verify the certificate: see "Known limits" in the README.
-        ssl: needsTls(connectionString) ? { rejectUnauthorized: false } : undefined,
-        max: 5,
-        // Fail fast so /health reports 503 instead of hanging when the database is down.
-        connectionTimeoutMillis: 5_000,
-      }),
-    );
+    return new PgMealStore(createPool(connectionString));
   }
 
   /** Creates the table and index. Returns whether pg_stat_statements is on (metric xiv). */
