@@ -9,14 +9,19 @@ const fonts: CSSProperties = {
 const NAV = [
   { href: "/", label: "Dashboard" },
   { href: "/profile", label: "Profile" },
+  { href: "/workouts", label: "Workouts" },
 ] as const;
 
+// Public uptime page for the web app (UptimeRobot).
+export const STATUS_URL = "https://stats.uptimerobot.com/jquU8yRRPp";
+
 type PageShellProps = {
-  current: (typeof NAV)[number]["href"];
+  // The page's nav tab. Leave it out on pages that aren't in the nav, like the 404 page.
+  current?: (typeof NAV)[number]["href"];
   children: ReactNode;
 };
 
-// Header, navigation and page background shared by every page.
+// Header, navigation, footer and page background shared by every page.
 export default function PageShell({ current, children }: PageShellProps) {
   return (
     <main className="min-h-screen bg-[#13122B] text-[#F1F0FA] [color-scheme:dark]" style={fonts}>
@@ -43,7 +48,7 @@ export default function PageShell({ current, children }: PageShellProps) {
             <p className="mt-2 text-[#A9A7C9]">Your AI-powered health and fitness tracker</p>
           </div>
 
-          <nav aria-label="Main" className="flex gap-1 rounded-xl bg-[#1B1A36] p-1 ring-1 ring-[#2E2B57]">
+          <nav aria-label="Main" className="flex flex-wrap gap-1 rounded-xl bg-[#1B1A36] p-1 ring-1 ring-[#2E2B57]">
             {NAV.map((item) => {
               const active = item.href === current;
               return (
@@ -63,6 +68,19 @@ export default function PageShell({ current, children }: PageShellProps) {
         </header>
 
         {children}
+
+        <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-[#2E2B57] pt-6 text-xs text-[#A9A7C9]">
+          <p>LockedIn gives general fitness guidance, not medical advice.</p>
+          <a
+            href={STATUS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="status-link"
+            className="font-medium text-[#B9B6DA] underline-offset-4 hover:text-[#F1F0FA] hover:underline focus-visible:outline-2 focus-visible:outline-[#8B7CFF]"
+          >
+            Service status ↗<span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        </footer>
       </div>
     </main>
   );

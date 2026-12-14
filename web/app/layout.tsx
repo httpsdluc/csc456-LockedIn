@@ -16,7 +16,11 @@ const body = Figtree({
 });
 
 export const metadata: Metadata = {
-  title: "LockedIn",
+  // Pages set their own title, e.g. "Profile" becomes "Profile · LockedIn".
+  title: {
+    default: "LockedIn",
+    template: "%s · LockedIn",
+  },
   description: "Your AI-powered health and fitness tracker",
 };
 
