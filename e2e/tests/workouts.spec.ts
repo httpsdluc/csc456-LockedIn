@@ -27,7 +27,8 @@ type Plan = {
   sessions: { title: string; exercises: { name: string; sets: number; target: string }[] }[];
 };
 
-// Matches the saved profile: 4 workout days, so 4 sessions (21 sets in total).
+// Matches the saved profile and what the API accepts for it: 4 workout days, so 4
+// sessions, and an intermediate bulk needs 8 to 16 sets per session. 9, 9, 8, 8 sets.
 const aiPlan: Plan = {
   source: "ai",
   sessions: [
@@ -36,6 +37,7 @@ const aiPlan: Plan = {
       exercises: [
         { name: "Goblet squat", sets: 3, target: "8–12 reps" },
         { name: "Romanian deadlift", sets: 3, target: "8–12 reps" },
+        { name: "Calf raise", sets: 3, target: "10–12 reps" },
       ],
     },
     {
@@ -43,27 +45,30 @@ const aiPlan: Plan = {
       exercises: [
         { name: "Dumbbell bench press", sets: 3, target: "8–12 reps" },
         { name: "Dumbbell row", sets: 3, target: "8–12 reps" },
+        { name: "Dumbbell curl", sets: 3, target: "10–12 reps" },
       ],
     },
     {
       title: "Full body",
       exercises: [
         { name: "Reverse lunge", sets: 3, target: "8–12 reps" },
-        { name: "Overhead press", sets: 2, target: "8–12 reps" },
+        { name: "Overhead press", sets: 3, target: "8–12 reps" },
+        { name: "Dumbbell swing", sets: 2, target: "10–12 reps" },
       ],
     },
     {
       title: "Core and conditioning",
       exercises: [
-        { name: "Plank", sets: 2, target: "30 seconds" },
-        { name: "Dead bug", sets: 2, target: "10–12 reps" },
+        { name: "Plank", sets: 3, target: "30 seconds" },
+        { name: "Dead bug", sets: 3, target: "10–12 reps" },
+        { name: "Dumbbell thruster", sets: 2, target: "8–10 reps" },
       ],
     },
   ],
 };
 
 // An increase_volume revision as the API builds it (#64): +1 set on the two lightest
-// sessions, so 21 sets become 23, within the allowed +1 to +2.
+// sessions, so 9, 9, 8, 8 becomes 9, 9, 9, 9 (34 sets to 36, within the allowed +1 to +2).
 const increasedPlan: Plan = {
   source: "ai",
   sessions: [
@@ -74,17 +79,22 @@ const increasedPlan: Plan = {
       exercises: [
         { name: "Reverse lunge", sets: 3, target: "8–12 reps" },
         { name: "Overhead press", sets: 3, target: "8–12 reps" },
+        { name: "Dumbbell swing", sets: 3, target: "10–12 reps" },
       ],
     },
     {
       title: "Core and conditioning",
       exercises: [
         { name: "Plank", sets: 3, target: "30 seconds" },
-        { name: "Dead bug", sets: 2, target: "10–12 reps" },
+        { name: "Dead bug", sets: 3, target: "10–12 reps" },
+        { name: "Dumbbell thruster", sets: 3, target: "8–10 reps" },
       ],
     },
   ],
 };
+
+const setsPerSession = (plan: Plan) =>
+  plan.sessions.map((session) => session.exercises.reduce((n, exercise) => n + exercise.sets, 0));
 
 const totalSets = (plan: Plan) =>
   plan.sessions.reduce((sum, session) => sum + session.exercises.reduce((n, exercise) => n + exercise.sets, 0), 0);
@@ -158,8 +168,12 @@ test.describe("workout planner", () => {
   });
 
   test("a weekly review proposes more volume, and accepting it replaces the plan", async ({ page }) => {
-    // Keep the mocks honest: one session per workout day, and the increase adds 1 to 2 sets.
+    // Keep the mocks honest: one session per workout day, every session inside the
+    // 8 to 16 sets an intermediate bulk allows, and the increase adds 1 to 2 sets.
     expect(aiPlan.sessions).toHaveLength(savedProfile.workoutDaysPerWeek);
+    expect(setsPerSession(aiPlan)).toEqual([9, 9, 8, 8]);
+    expect(setsPerSession(aiPlan).every((sets) => sets >= 8 && sets <= 16)).toBe(true);
+    expect(setsPerSession(increasedPlan)).toEqual([9, 9, 9, 9]);
     expect(totalSets(increasedPlan) - totalSets(aiPlan)).toBe(2);
 
     const bodies: PlanBody[] = [];
@@ -175,7 +189,8 @@ test.describe("workout planner", () => {
     await page.getByTestId("generate-workout").click();
     await expect(sessionHeading(page, "Workout 1 · Lower body strength")).toBeVisible();
 
-    await page.getByLabel("Workout 1 check-in").selectOption("completed");
+    // The API only raises volume after 2 or more too_easy check-ins.
+    await page.getByLabel("Workout 1 check-in").selectOption("too_easy");
     await page.getByLabel("Workout 2 check-in").selectOption("too_easy");
 
     const current = page.locator('section[aria-labelledby="active-workout"]');
@@ -200,7 +215,7 @@ test.describe("workout planner", () => {
     });
     expect(reviews[0].checkIns).toHaveLength(2);
     expect((reviews[0].checkIns as { session: number; result: string }[]).map((entry) => [entry.session, entry.result]))
-      .toEqual([[1, "completed"], [2, "too_easy"]]);
+      .toEqual([[1, "too_easy"], [2, "too_easy"]]);
 
     await proposed.getByRole("button", { name: "Accept updated plan" }).click();
 
